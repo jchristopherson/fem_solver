@@ -1,0 +1,4 @@
+set(FEM_KERNEL_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/fem_kernel.f90
+    PARENT_SCOPE
+)
