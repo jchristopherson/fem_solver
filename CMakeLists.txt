@@ -7,9 +7,9 @@ project(
 set(CMAKE_Fortran_STANDARD 2018)
 set(CMAKE_Fortran_STANDARD_REQUIRED TRUE)
 
-# Find LINALG and autodiff, or build their minimum supported versions.
+# Find LINALG and autodiff, or build compatible versions.
 include(FetchContent)
-find_package(linalg 4.0 CONFIG QUIET)
+find_package(linalg 4.0.2 CONFIG QUIET)
 if(NOT linalg_FOUND)
   FetchContent_Declare(
     linalg

@@ -261,3 +261,94 @@ With the tested Windows MinGW gfortran 15.2 shared build, assigning a
 polymorphic boundary value directly to an element of a condition array can
 produce an invalid dispatch table. Initialize a scalar condition and copy it
 into the array as shown above.
+
+## Multipoint constraints
+
+`constraint_manager` represents fixed affine constraints as
+`u = offset + T*q`, where `u` contains all DOFs and `q` contains independent
+DOFs. `coordinates` extracts independent DOFs from a full vector, and
+`expand` projects those coordinates onto the constraint manifold.
+`reduce_vector` computes `T^T*r` and `reduce_matrix` computes `T^T*K*T`.
+Therefore the reduced residual includes the virtual work of dependent DOFs;
+it is not generally just the residual entries at the independent DOFs.
+
+`initialize_relations` accepts sparse slave–master relations
+`u(slave) = offset + sum(weight*u(master))`. Its `row_ptr`, `masters`, and
+`weights` arrays describe one CSR-style row per slave. DOFs and row pointers
+are one-based. Slaves must be unique; a master cannot repeat within a row.
+Nonzero dependencies may be chained but must not form a cycle. Zero weights
+do not create dependencies. A prescribed DOF is a relation with no masters;
+an empty slave list describes an unconstrained system. This path expands
+relations in dependency order and stores a sparse transform. Prescribed-only
+systems use direct extraction instead of sparse matrix products.
+
+```fortran
+use iso_fortran_env, only : real64
+use fem_kernel, only : constraint_manager
+type(constraint_manager) :: constraints
+real(real64), allocatable :: full(:)
+character(:), allocatable :: error
+
+! u(1) = 1 + 2*u(2); u(2) = 2 + 3*u(3); u(4) = -1.
+call constraints%initialize_relations(4, [1,2,4], [1d0,2d0,-1d0], &
+    [1,2,3,3], [2,3], [2d0,3d0], error)
+if (len(error) /= 0) error stop error
+call constraints%expand([2d0], full, error)
+if (len(error) /= 0) error stop error
+! full is [17, 8, 2, -1].
+```
+
+For general equations, `initialize_equations` accepts a finite, nonempty
+`linalg` CSR matrix `C` and right-hand side `d` for `C*u = d`. It scales
+equation rows and uses column-pivoted QR to select independent DOFs. It
+rejects dependent or numerically rank-deficient equations, including
+consistent redundant equations. This general path densifies `C` and can
+produce a dense transform; use the sparse relations path for large
+slave–master systems. Either initializer leaves the previous manager intact
+on a reported error. A manager remains fixed during a solve; rebuild it when
+constraint coefficients or prescribed values change.
+
+## Nonlinear systems
+
+Extend `nonlinear_problem` to provide the full residual and its consistent
+CSR tangent. Both callbacks may update temporary workspace but **must not
+commit material history**. Every residual and tangent evaluation, including
+rejected line-search trials, must be derived from the caller's committed
+state. The caller commits the final material state only after convergence;
+the solver never commits or rolls it back.
+
+The residual callback returns an allocated error string and one of:
+
+- `nonlinear_ok`: finite residual available and an empty error string.
+- `nonlinear_retry`: trial is outside the evaluation domain; line search may
+  reduce the step. The diagnostic may be empty. This status is fatal for the
+  initial evaluation or when line search is disabled.
+- `nonlinear_error`: fatal error; return a diagnostic.
+
+An unallocated error string, a fatal or unknown status, a nonfinite residual,
+or a tangent error stops the solve. The tangent callback returns an empty
+error on success and a diagnostic on failure.
+
+`newton_solver%solve` projects the initial full vector using a
+`constraint_manager`, evaluates the full residual, and solves
+`(T^T*K*T)*dq = -T^T*r` through a supplied `linear_system_solver`. Each
+line-search trial evaluates only the residual, not the tangent. The default
+Armijo backtracking uses `0.5*norm2(T^T*r)**2` as the merit function and the
+actual directional derivative, including for inexact linear corrections.
+The solver rejects a non-descent direction. `use_line_search` can be disabled
+for full Newton steps. `backtrack_factor`, `armijo_factor`, and
+`max_backtracks` control backtracking.
+
+Convergence requires `norm2(T^T*r) <= max(absolute_tolerance,
+relative_tolerance*initial_norm)`; a small step alone is not convergence.
+`max_iterations` limits accepted updates. `nonlinear_solver_info` contains
+the residual and tangent evaluation counts, rejected trials, norms, and
+the most recent linear-solve diagnostics. On failure, the error is nonempty
+and the input/output vector retains its last accepted feasible iterate.
+The optional full residual output is allocated only on success and includes
+reactions; recover it before committing history if needed. Convergence does
+not prove uniqueness or guarantee that the solution is physically stable.
+
+The complete callback and solve example in
+[`fem_nonlinear_solvers_tests.f90`](../../test/fem_nonlinear_solvers_tests.f90)
+also exercises recoverable trials and multipoint constraints.

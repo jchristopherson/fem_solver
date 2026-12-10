@@ -9,8 +9,8 @@ features and APIs.
 
 - A Fortran 2018 compiler, a C compiler, and OpenMP for Fortran.
 - CMake 3.24 or newer.
-- `linalg` 4.0 or newer and `autodiff` 1.1 or newer. CMake fetches the
-  minimum versions when suitable installed packages are not found.
+- `linalg` 4.0.2 or newer and `autodiff` 1.1 or newer. CMake fetches
+  dependencies when suitable installed packages are not found.
 - BLAS, LAPACK, and ARPACK as required by `linalg`.
 
 ## Build and test

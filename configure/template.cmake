@@ -7,7 +7,7 @@ if(NOT TARGET OpenMP::OpenMP_Fortran)
 endif()
 
 if(NOT TARGET linalg::linalg)
-  find_dependency(linalg 4.0 CONFIG)
+  find_dependency(linalg 4.0.2 CONFIG)
 endif()
 
 if(NOT TARGET autodiff::autodiff)

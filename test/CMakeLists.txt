@@ -20,14 +20,24 @@ add_executable(fem_linear_solvers_tests fem_linear_solvers_tests.f90)
 target_link_libraries(fem_linear_solvers_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_linear_solvers COMMAND fem_linear_solvers_tests)
 
+add_executable(fem_constraints_tests fem_constraints_tests.f90)
+target_link_libraries(fem_constraints_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_constraints COMMAND fem_constraints_tests)
+
+add_executable(fem_nonlinear_solvers_tests fem_nonlinear_solvers_tests.f90)
+target_link_libraries(fem_nonlinear_solvers_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_nonlinear_solvers COMMAND fem_nonlinear_solvers_tests)
+
 set_tests_properties(fem_mesh_io fem_boundary_conditions
-    fem_elements_quadrature fem_assembly fem_linear_solvers PROPERTIES
+    fem_elements_quadrature fem_assembly fem_linear_solvers fem_constraints
+    fem_nonlinear_solvers PROPERTIES
     ENVIRONMENT_MODIFICATION
     "PATH=path_list_prepend:$<TARGET_FILE_DIR:${PROJECT_NAME}>;PATH=path_list_prepend:$<TARGET_FILE_DIR:autodiff::autodiff>;PATH=path_list_prepend:$<TARGET_FILE_DIR:linalg::linalg>"
 )
 if(TARGET arpack)
     set_property(TEST fem_mesh_io fem_boundary_conditions
-        fem_elements_quadrature fem_assembly fem_linear_solvers APPEND PROPERTY
+        fem_elements_quadrature fem_assembly fem_linear_solvers fem_constraints
+        fem_nonlinear_solvers APPEND PROPERTY
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:arpack>"
     )
 endif()
