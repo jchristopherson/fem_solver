@@ -5,12 +5,6 @@ target_link_libraries(piecewise_diffusion PRIVATE ${PROJECT_NAME})
 add_executable(neumann_tensor_diffusion neumann_tensor_diffusion.f90)
 target_link_libraries(neumann_tensor_diffusion PRIVATE ${PROJECT_NAME})
 
-# Avoid loading stale DLLs copied into the parent examples build directory.
-set_target_properties(steady_diffusion piecewise_diffusion
-    neumann_tensor_diffusion PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
-)
-
 if(BUILD_TESTING)
     add_test(NAME fem_steady_diffusion_example
         COMMAND steady_diffusion steady_diffusion_example.vtu)
