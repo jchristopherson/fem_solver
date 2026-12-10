@@ -15,3 +15,14 @@ if(BUILD_TESTING)
         )
     endif()
 endif()
+
+if (${BUILD_SHARED_LIBS} AND WIN32)
+    add_custom_command(
+        TARGET steady_diffusion
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy 
+        $<TARGET_RUNTIME_DLLS:steady_diffusion> 
+        $<TARGET_FILE_DIR:steady_diffusion>
+        COMMAND_EXPAND_LISTS
+    )
+endif()
