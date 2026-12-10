@@ -6,7 +6,8 @@ module fem_elements
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use autodiff_dual_numbers, only : dual, operator(+), operator(-), &
         operator(*), operator(/), assignment(=)
-    use fem_mesh, only : cell_dimension, cell_node_count, cell_triangle, &
+    use fem_mesh, only : cell_dimension, cell_node_count, cell_line, cell_line3, &
+        cell_triangle, &
         cell_triangle6, cell_quadrilateral, cell_quadrilateral8, &
         cell_quadrilateral9, cell_tetrahedron, cell_tetrahedron10, &
         cell_hexahedron, cell_wedge, cell_pyramid
@@ -71,17 +72,18 @@ module fem_elements
 contains
 ! ------------------------------------------------------------------------------
     subroutine create_element(kind, element, error)
-        !! Construct an element for a supported 2D or 3D mesh cell type.
+        !! Construct an element for a supported 1D, 2D or 3D mesh cell type.
         !! Unsupported types return an unallocated element and a nonempty error.
         integer, intent(in) :: kind
-            !! One of the 2D or 3D mesh cell type identifiers.
+            !! One of the supported mesh cell type identifiers.
         class(reference_element), allocatable, intent(out) :: element
             !! Allocated standard element on success.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a description of the failure.
         error = ''
         select case (kind)
-        case (cell_triangle, cell_triangle6, cell_quadrilateral, &
+        case (cell_line, cell_line3, cell_triangle, cell_triangle6, &
+            cell_quadrilateral, &
             cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron, &
             cell_tetrahedron10, cell_hexahedron, cell_wedge, cell_pyramid)
             allocate(standard_element :: element)
@@ -118,6 +120,9 @@ contains
         n = this%node_count()
         allocate(nodes(dim, n))
         select case (this%kind)
+        case (cell_line, cell_line3)
+            nodes(1,1:2) = [-1d0, 1d0]
+            if (n == 3) nodes(1,3) = 0d0
         case (cell_triangle, cell_triangle6)
             nodes(:,1:3) = reshape([0d0,0d0, 1d0,0d0, 0d0,1d0], [2,3])
             if (n == 6) nodes(:,4:6) = reshape([ &
@@ -244,6 +249,13 @@ contains
         s = x(2)
         t = x(3)
         select case (kind)
+        case (cell_line)
+            n(1) = 0.5d0*(1d0-r)
+            n(2) = 0.5d0*(1d0+r)
+        case (cell_line3)
+            n(1) = 0.5d0*r*(r-1d0)
+            n(2) = 0.5d0*r*(r+1d0)
+            n(3) = 1d0-r*r
         case (cell_triangle, cell_triangle6)
             l(1) = 1d0 - r - s
             l(2) = r

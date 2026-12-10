@@ -7,9 +7,11 @@ program fem_elements_quadrature_tests
         quadrature_rule, create_quadrature, cell_line, cell_line3, &
         cell_triangle, cell_triangle6, cell_quadrilateral, &
         cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron, &
-        cell_tetrahedron10, cell_hexahedron, cell_wedge, cell_pyramid
+        cell_tetrahedron10, cell_hexahedron, cell_wedge, cell_pyramid, &
+        cell_point
     implicit none
-    integer, parameter :: kinds(10) = [cell_triangle, cell_triangle6, &
+    integer, parameter :: kinds(12) = [cell_line, cell_line3, &
+        cell_triangle, cell_triangle6, &
         cell_quadrilateral, cell_quadrilateral8, cell_quadrilateral9, &
         cell_tetrahedron, cell_tetrahedron10, cell_hexahedron, &
         cell_wedge, cell_pyramid]
@@ -20,10 +22,6 @@ program fem_elements_quadrature_tests
         do j = 0, 13
             call test_quadrature(kinds(i), j)
         end do
-    end do
-    do j = 0, 13
-        call test_quadrature(cell_line, j)
-        call test_quadrature(cell_line3, j)
     end do
     call test_errors()
 contains
@@ -76,6 +74,8 @@ contains
         end select
         allocate(position(dim))
         select case (kind)
+        case (cell_line, cell_line3)
+            position = [0.23d0]
         case (cell_triangle, cell_triangle6)
             position = [0.2d0,0.3d0]
         case (cell_quadrilateral, cell_quadrilateral8, cell_quadrilateral9)
@@ -97,7 +97,8 @@ contains
         call require(all(abs(matmul(nodes, values)-position) < 1d-12), &
             'linear coordinate reproduction')
         select case (kind)
-        case (cell_triangle6, cell_quadrilateral8, cell_quadrilateral9, &
+        case (cell_line3, cell_triangle6, cell_quadrilateral8, &
+            cell_quadrilateral9, &
             cell_tetrahedron10)
             interpolated = 0d0
             do i = 1, n
@@ -167,8 +168,9 @@ contains
 ! ------------------------------------------------------------------------------
     real(real64) function quadratic_polynomial(position) result(value)
         real(real64), intent(in), dimension(:) :: position
-        value = position(1)**2 + 2d0*position(1)*position(2) + &
-            3d0*position(2)**2
+        value = position(1)**2
+        if (size(position) >= 2) value = value + &
+            2d0*position(1)*position(2) + 3d0*position(2)**2
         if (size(position) == 3) value = value + position(3)**2 + &
             position(1)*position(3)
     end function
@@ -257,7 +259,7 @@ contains
         real(real64), allocatable, dimension(:,:) :: gradients
         real(real64) :: nan
         character(:), allocatable :: error
-        call create_element(cell_line, element, error)
+        call create_element(cell_point, element, error)
         call require(len(error) > 0 .and. .not. allocated(element), &
             'reject unsupported element')
         call create_element(cell_pyramid, element, error)

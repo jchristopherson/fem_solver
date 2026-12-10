@@ -12,6 +12,7 @@ module fem_kernel
         constant_boundary_value, boundary_condition, dirichlet_condition, &
         neumann_condition, robin_condition
     use fem_elements, only : reference_element, create_element
+    use fem_mapping, only : map_gradients_2d
     use fem_quadrature, only : quadrature_rule, create_quadrature
     use fem_assembly, only : nodal_dof_map, assembly_target, csr_assembler
     use fem_dirichlet, only : collect_dirichlet_dofs, apply_dirichlet_dofs
