@@ -2,8 +2,9 @@
 ! SPDX-License-Identifier: MIT
 module diffusion_test_values
     !! Test boundary data for spatial, temporal and quadratic fields.
-    use iso_fortran_env, only : real64
+    use iso_fortran_env, only : real64, int64
     use fem_kernel, only : boundary_value
+    use fem_physics, only : scalar_diffusion_data
     implicit none
     type, extends(boundary_value) :: test_value
         !! Affine data or the manufactured field x*(1-x).
@@ -13,6 +14,19 @@ module diffusion_test_values
             !! Select the manufactured field instead of the affine data.
     contains
         procedure :: evaluate => evaluate_test_value
+    end type
+    type, extends(scalar_diffusion_data) :: volume_value
+        !! Affine data in space, time, cell position and external cell ID.
+        real(real64) :: c(6) = 0d0
+            !! Constant, x, y, time, cell-index and cell-ID coefficients.
+        logical :: cubic = .false.
+            !! Select x**3 instead of the affine data.
+        integer :: fail_cell = 0
+            !! Cell index where evaluation must fail, or zero.
+        logical :: omit_status = .false.
+            !! Simulate a callback that fails to return its status.
+    contains
+        procedure :: evaluate => evaluate_volume_value
     end type
 contains
     function evaluate_test_value(this, position, time) result(value)
@@ -29,6 +43,35 @@ contains
             this%c(3)*position(2)+this%c(4)*time
         if (this%quadratic) value = position(1)*(1d0-position(1))
     end function
+! ------------------------------------------------------------------------------
+    subroutine evaluate_volume_value(this, position, time, cell_index, &
+        cell_id, value, error)
+        !! Evaluate test volume data or report the requested failure.
+        class(volume_value), intent(in) :: this
+            !! Test coefficients and failure control.
+        real(real64), intent(in) :: position(3)
+            !! Physical quadrature point.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        integer, intent(in) :: cell_index
+            !! One-based mesh cell index.
+        integer(int64), intent(in) :: cell_id
+            !! External mesh cell ID.
+        real(real64), intent(out) :: value
+            !! Evaluated value, or zero on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a test diagnostic.
+        value = 0d0
+        if (this%omit_status) return
+        error = ''
+        if (cell_index == this%fail_cell) then
+            error = 'Requested test failure'
+            return
+        end if
+        value = this%c(1)+this%c(2)*position(1)+this%c(3)*position(2)+ &
+            this%c(4)*time+this%c(5)*cell_index+this%c(6)*real(cell_id,real64)
+        if (this%cubic) value = position(1)**3
+    end subroutine
 end module
 
 program fem_diffusion_tests
@@ -41,17 +84,24 @@ program fem_diffusion_tests
         constant_boundary_value, collect_dirichlet_dofs, apply_dirichlet_dofs, &
         csr_gmres_solver, iterative_solver_info, reference_element, &
         create_element, quadrature_rule, create_quadrature
-    use fem_physics, only : assemble_diffusion
-    use diffusion_test_values, only : test_value
+    use fem_physics, only : assemble_diffusion, &
+        assemble_diffusion_with_fields, &
+        constant_diffusion_data, cell_diffusion_data
+    use diffusion_test_values, only : test_value, volume_value
     implicit none
     real(real64) :: coarse, fine
 
     call test_element_and_errors()
     call test_mixed_patch()
+    call test_volume_data()
     coarse = manufactured_error(4)
     fine = manufactured_error(8)
     call require(coarse > 0d0 .and. fine > 0d0 .and. coarse/fine > 3.8d0, &
         'quadratic manufactured solution converges at second order')
+    coarse = manufactured_error(4,.true.)
+    fine = manufactured_error(8,.true.)
+    call require(coarse > 0d0 .and. fine > 0d0 .and. coarse/fine > 3.5d0, &
+        'variable-conductivity manufactured solution converges')
 contains
 ! ------------------------------------------------------------------------------
     subroutine square_mesh(n, model)
@@ -331,6 +381,166 @@ contains
         call require(len(error) > 0, 'reject nonfinite flux')
     end subroutine
 ! ------------------------------------------------------------------------------
+    subroutine test_volume_data()
+        !! Exercise constant, cellwise and position-dependent volume data.
+        type(mesh) :: model, interleaved
+        type(csr_matrix) :: matrix, constant_matrix
+        type(constant_diffusion_data) :: constant_k, constant_f
+        type(cell_diffusion_data) :: cell_k, cell_f
+        type(volume_value) :: varying_k, varying_f
+        type(neumann_condition) :: natural(1), flux
+        real(real64), allocatable, dimension(:) :: rhs, constant_rhs
+        real(real64), allocatable, dimension(:,:) :: dense
+        real(real64) :: energy, nan
+        character(:), allocatable :: error
+
+        call square_mesh(1,model)
+        flux%field_name = 'u'
+        flux%target_ids = [100001_int64]
+        flux%flux = constant_boundary_value(2d0)
+        natural(1) = flux
+        constant_k%value = 2d0
+        constant_f%value = 3d0
+        call assemble_diffusion(model,2d0,3d0,'u',0d0,constant_matrix, &
+            constant_rhs,error,neumann=natural)
+        call require(error == '', 'assemble baseline constant data')
+        call assemble_diffusion_with_fields(model,constant_k,constant_f, &
+            'u',0d0,matrix,rhs,error,neumann=natural)
+        call require(error == '', 'assemble constant field objects: '//error)
+        call require(all(abs(csr_to_dense(matrix)- &
+            csr_to_dense(constant_matrix)) < 1d-12) .and. &
+            all(abs(rhs-constant_rhs) < 1d-12), &
+            'field and constant entry points agree with boundary loads')
+        interleaved = model
+        interleaved%coordinates = model%coordinates*1d-150
+        constant_k%value = 1d-100
+        constant_f%value = 0d0
+        call assemble_diffusion_with_fields(interleaved,constant_k,constant_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(error == '', &
+            'assemble small triangles with fields: '//error)
+        dense = csr_to_dense(matrix)
+        call require(abs(dense(2,2)/1d-100-1d0) < 1d-12, &
+            'preserve field stiffness across geometric scales')
+        interleaved%coordinates = model%coordinates*2d0
+        constant_k%value = 1d0
+        constant_f%value = 1d308
+        call assemble_diffusion_with_fields(interleaved,constant_k,constant_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(error == '', 'assemble large field source: '//error)
+        call require(abs(rhs(1)/1d308-4d0/3d0) < 1d-12, &
+            'avoid premature overflow for a large field source')
+        constant_k%value = 2d0
+        constant_f%value = 3d0
+
+        cell_k%values = [1d0,3d0]
+        cell_f%values = [2d0,6d0]
+        call assemble_diffusion_with_fields(model,cell_k,cell_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(error == '', 'assemble per-cell data: '//error)
+        dense = csr_to_dense(matrix)
+        call require(all(abs([dense(1,1),dense(2,2),dense(3,3),dense(4,4)]- &
+            [2d0,1d0,3d0,2d0]) < 1d-12), 'per-cell conductivity')
+        call require(all(abs(rhs-[4d0/3d0,1d0/3d0,1d0,4d0/3d0]) < 1d-12), &
+            'per-cell source')
+        interleaved = model
+        interleaved%cell_ids = model%cell_ids([1,3,2,4,5,6])
+        interleaved%cell_types = model%cell_types([1,3,2,4,5,6])
+        interleaved%offsets = [1,4,6,9,11,13,15]
+        interleaved%connectivity = [model%connectivity(1:3), &
+            model%connectivity(7:8),model%connectivity(4:6), &
+            model%connectivity(9:14)]
+        cell_k%values = [1d0,999d0,3d0]
+        cell_f%values = [2d0,999d0,6d0]
+        call assemble_diffusion_with_fields(interleaved,cell_k,cell_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(error == '', 'assemble interleaved cells: '//error)
+        dense = csr_to_dense(matrix)
+        call require(all(abs([dense(1,1),dense(2,2),dense(3,3),dense(4,4)]- &
+            [2d0,1d0,3d0,2d0]) < 1d-12) .and. &
+            all(abs(rhs-[4d0/3d0,1d0/3d0,1d0,4d0/3d0]) < 1d-12), &
+            'per-cell data uses mesh positions, including ignored cells')
+
+        varying_k%c = [1d0,1d0,0d0,2d0,0d0,0d0]
+        varying_f%c = [1d0,1d0,1d0,2d0,0d0,0d0]
+        call assemble_diffusion_with_fields(model,varying_k,varying_f, &
+            'u',2d0,matrix,rhs,error)
+        call require(error == '', 'assemble spatial time data: '//error)
+        dense = csr_to_dense(matrix)
+        energy = dot_product(model%coordinates(1,:), &
+            matmul(dense,model%coordinates(1,:)))
+        call require(abs(energy-5.5d0) < 1d-12, &
+            'integrate spatial and temporal conductivity')
+        call require(abs(sum(rhs)-6d0) < 1d-12, &
+            'integrate spatial and temporal source')
+
+        model%cell_ids(1:2) = [42_int64,-7_int64]
+        varying_k%c = [2d0,0d0,0d0,0d0,0.1d0,0.01d0]
+        varying_f%c = [0d0,0d0,0d0,0d0,0d0,0.01d0]
+        call assemble_diffusion_with_fields(model,varying_k,varying_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(error == '', 'assemble cell-aware data: '//error)
+        dense = csr_to_dense(matrix)
+        energy = dot_product(model%coordinates(1,:), &
+            matmul(dense,model%coordinates(1,:)))
+        call require(abs(energy-2.325d0) < 1d-12 .and. &
+            abs(sum(rhs)-0.175d0) < 1d-12, 'pass cell index and external ID')
+
+        varying_f%cubic = .true.
+        call assemble_diffusion_with_fields(model,constant_k,varying_f, &
+            'u',0d0,matrix,rhs,error,volume_degree=4)
+        call require(error == '', 'assemble cubic source: '//error)
+        call require(abs(sum(rhs)-0.25d0) < 1d-12, &
+            'integrate cubic source with requested quadrature')
+        call assemble_diffusion_with_fields(model,constant_k,varying_f, &
+            'u',0d0,matrix,rhs,error,volume_degree=1)
+        call require(len(error) > 0 .and. .not. allocated(rhs), &
+            'reject insufficient volume quadrature')
+
+        varying_k%fail_cell = 2
+        call assemble_diffusion_with_fields(model,varying_k,constant_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(index(error,'Requested test failure') > 0 .and. &
+            index(error,'-7') > 0 .and. .not. allocated(matrix%values) .and. &
+            .not. allocated(rhs), 'propagate evaluator error and cell ID')
+        varying_k%fail_cell = 0
+        varying_f%fail_cell = 2
+        call assemble_diffusion_with_fields(model,constant_k,varying_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(index(error,'Source evaluation failed on cell -7') > 0, &
+            'propagate source evaluator error')
+        varying_f%fail_cell = 0
+        varying_f%omit_status = .true.
+        call assemble_diffusion_with_fields(model,constant_k,varying_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(index(error,'did not return an error status') > 0, &
+            'reject missing evaluator status')
+        varying_f%omit_status = .false.
+        cell_k%values = [1d0]
+        call assemble_diffusion_with_fields(model,cell_k,constant_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(index(error,'missing') > 0 .and. .not. allocated(rhs), &
+            'reject missing cell value')
+        deallocate(cell_k%values)
+        call assemble_diffusion_with_fields(model,cell_k,constant_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(index(error,'allocated') > 0, 'reject unallocated cells')
+        cell_k%values = [1d0,0d0]
+        call assemble_diffusion_with_fields(model,cell_k,constant_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(len(error) > 0 .and. .not. allocated(rhs), &
+            'reject nonpositive evaluated conductivity')
+        nan = ieee_value(0d0,ieee_quiet_nan)
+        cell_k%values = [1d0,nan]
+        call assemble_diffusion_with_fields(model,cell_k,constant_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(index(error,'finite') > 0, 'reject nonfinite conductivity')
+        constant_f%value = nan
+        call assemble_diffusion_with_fields(model,constant_k,constant_f, &
+            'u',0d0,matrix,rhs,error)
+        call require(index(error,'finite') > 0, 'reject nonfinite source')
+    end subroutine
+! ------------------------------------------------------------------------------
     subroutine test_mixed_patch()
         !! Recover a linear solution using Dirichlet, Neumann and Robin data.
         type(mesh) :: model
@@ -376,14 +586,17 @@ contains
         end do
     end subroutine
 ! ------------------------------------------------------------------------------
-    real(real64) function manufactured_error(n) result(err)
+    real(real64) function manufactured_error(n, variable) result(err)
         !! Compute the quadrature L2 error for a quadratic exact solution.
         integer, intent(in) :: n
             !! Number of subdivisions per side.
+        logical, optional, intent(in) :: variable
+            !! True to use k=1+x and its corresponding manufactured source.
         type(mesh) :: model
         type(csr_matrix) :: matrix
         type(dirichlet_condition) :: fixed(1), prescribed
         type(test_value) :: varying
+        type(volume_value) :: conductivity, source
         class(reference_element), allocatable :: element
         type(quadrature_rule) :: rule
         real(real64), allocatable, dimension(:) :: rhs, x, shape
@@ -406,7 +619,18 @@ contains
         varying%quadratic = .true.
         prescribed%value = varying
         fixed(1) = prescribed
-        call assemble_diffusion(model,1d0,2d0,'u',0d0,matrix,rhs,error)
+        if (present(variable)) then
+            if (variable) then
+                conductivity%c = [1d0,1d0,0d0,0d0,0d0,0d0]
+                source%c = [1d0,4d0,0d0,0d0,0d0,0d0]
+                call assemble_diffusion_with_fields(model,conductivity,source, &
+                    'u',0d0,matrix,rhs,error)
+            else
+                call assemble_diffusion(model,1d0,2d0,'u',0d0,matrix,rhs,error)
+            end if
+        else
+            call assemble_diffusion(model,1d0,2d0,'u',0d0,matrix,rhs,error)
+        end if
         call require(error == '', 'assemble manufactured problem: '//error)
         call solve_model(model,matrix,rhs,fixed,x)
         call create_element(cell_triangle,element,error)

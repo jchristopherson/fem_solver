@@ -4,12 +4,85 @@
 
 `assemble_diffusion` assembles the weak form of
 $-\nabla\cdot(k\nabla u)=f$ for a constant positive isotropic conductivity
-$k$ and constant source $f$. It uses one nodal DOF per mesh node and linear
+$k$ and constant source $f$. `assemble_diffusion_with_fields` accepts
+spatially varying, time-dependent, or per-cell scalar data for both $k$ and
+$f$. Both entry points use one nodal DOF per mesh node and linear
 triangles in the global XY plane with counterclockwise connectivity and
 exactly zero z coordinates. It rejects inverted or numerically singular
 triangles, unused nodes, and cells other than linear triangles, linear lines,
 and points. Lines and points do not contribute unless a line is targeted by
 a natural boundary condition.
+
+### Volume data
+
+For `assemble_diffusion_with_fields`, provide a `scalar_diffusion_data`
+implementation for each of conductivity and source. `constant_diffusion_data`
+stores a constant. `cell_diffusion_data%values` stores one value per
+**mesh cell array position**, not per external cell ID. Positions of point
+and line cells still count, even though their values are never evaluated;
+entries through every triangle's position must exist. This allows different
+materials on adjacent cells without interpolation across their shared edge.
+Material discontinuities must align with cell boundaries.
+
+To supply a formula or other data source, extend `scalar_diffusion_data`
+and implement its `evaluate` subroutine. It receives the physical
+three-component quadrature position, evaluation time, one-based mesh cell
+index, and external `mesh%cell_ids` value. Return a scalar and an allocated,
+empty error string on success; return a nonempty error on failure. The
+assembler propagates evaluator errors and identifies the cell. Conductivity
+must be finite and positive, and the source must be finite, **at every
+sampled quadrature point**. The caller is responsible for ensuring that
+these requirements also hold between quadrature points.
+
+For example, this evaluator defines a conductivity $k=1+x$:
+
+```fortran
+module analytic_data
+    !! Example spatially varying conductivity.
+    use iso_fortran_env, only : real64, int64
+    use fem_physics, only : scalar_diffusion_data
+    implicit none
+    type, extends(scalar_diffusion_data) :: conductivity_data
+        !! Conductivity k=1+x, to be used where it remains positive.
+    contains
+        procedure :: evaluate => evaluate_conductivity
+    end type
+contains
+    subroutine evaluate_conductivity(this, position, time, cell_index, &
+        cell_id, value, error)
+        !! Evaluate the conductivity at one volume quadrature point.
+        class(conductivity_data), intent(in) :: this
+            !! Conductivity data object.
+        real(real64), intent(in) :: position(3)
+            !! Physical coordinates, including zero z for this planar model.
+        real(real64), intent(in) :: time
+            !! Evaluation time; unused by this formula.
+        integer, intent(in) :: cell_index
+            !! One-based mesh cell index; unused by this formula.
+        integer(int64), intent(in) :: cell_id
+            !! External mesh cell ID; unused by this formula.
+        real(real64), intent(out) :: value
+            !! Conductivity at the quadrature point.
+        character(:), allocatable, intent(out) :: error
+            !! Empty because this formula is defined for all finite positions.
+
+        ! This particular formula does not depend on time or the cell.
+        value = 1d0 + position(1)
+        error = ''
+    end subroutine
+end module
+```
+
+Pass an instance of `conductivity_data` as the conductivity argument and,
+for example, `constant_diffusion_data(0d0)` as the source argument to
+`assemble_diffusion_with_fields`. The data must remain valid during assembly.
+
+Volume quadrature defaults to degree 2; `volume_degree` may be set from 2
+to 13. For linear triangles, this integrates a linear source and a linear
+conductivity exactly. Higher-order or nonpolynomial data may need a higher
+degree, and nonpolynomial quadrature remains approximate. For the original
+constant entry point, the existing constant-coefficient integration is
+unchanged.
 
 The outward natural quantity is **$q=n\cdot(k\nabla u)$**, not the outward
 physical flux $-n\cdot(k\nabla u)$. A Neumann condition adds
@@ -41,3 +114,7 @@ and solves a mixed Dirichlet/Neumann unit-square problem, checks its exact
 linear solution, and writes a VTU file. Build with
 `BUILD_FEM_SOLVER_EXAMPLES=ON`; run `steady_diffusion` with an optional output
 path (default `steady_diffusion.vtu`).
+
+The [piecewise diffusion example](../../examples/piecewise_diffusion.f90)
+uses the field-based entry point with two per-cell materials and a constant
+source, checks the exact interface solution, and writes a VTU file.

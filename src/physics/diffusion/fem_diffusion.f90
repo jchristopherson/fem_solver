@@ -15,7 +15,106 @@ module fem_diffusion
     implicit none
     private
     public :: assemble_diffusion
+    public :: assemble_diffusion_with_fields
+    public :: scalar_diffusion_data
+    public :: constant_diffusion_data
+    public :: cell_diffusion_data
+
+    type, abstract :: scalar_diffusion_data
+        !! Extend to supply conductivity or source data at a quadrature point.
+    contains
+        procedure(evaluate_diffusion_data), deferred :: evaluate
+    end type
+
+    type, extends(scalar_diffusion_data) :: constant_diffusion_data
+        !! Scalar data independent of position, time and cell.
+        real(real64) :: value = 0d0
+            !! Constant value, in the units required by its use.
+    contains
+        procedure :: evaluate => evaluate_constant_data
+    end type
+
+    type, extends(scalar_diffusion_data) :: cell_diffusion_data
+        !! Piecewise constant data indexed by the mesh cell array position.
+        real(real64), allocatable, dimension(:) :: values
+            !! Values indexed by mesh cell position, including positions
+            !! occupied by ignored cells. Only triangle entries are evaluated.
+    contains
+        procedure :: evaluate => evaluate_cell_data
+    end type
+
+    abstract interface
+        subroutine evaluate_diffusion_data(this, position, time, cell_index, &
+            cell_id, value, error)
+            !! Evaluate data without modifying the mesh or committed state.
+            !! Failure must return a nonempty error.
+            import :: scalar_diffusion_data, real64, int64
+            class(scalar_diffusion_data), intent(in) :: this
+                !! Data implementation.
+            real(real64), intent(in) :: position(3)
+                !! Physical quadrature point; z is zero.
+            real(real64), intent(in) :: time
+                !! Finite evaluation time.
+            integer, intent(in) :: cell_index
+                !! One-based index into mesh cell arrays.
+            integer(int64), intent(in) :: cell_id
+                !! External ID of the triangle being integrated.
+            real(real64), intent(out) :: value
+                !! Evaluated scalar on success.
+            character(:), allocatable, intent(out) :: error
+                !! Allocated empty string on success, diagnostic on failure.
+        end subroutine
+    end interface
 contains
+! ------------------------------------------------------------------------------
+    subroutine evaluate_constant_data(this, position, time, cell_index, &
+        cell_id, value, error)
+        !! Return the constant for any quadrature point and cell.
+        class(constant_diffusion_data), intent(in) :: this
+            !! Constant scalar data.
+        real(real64), intent(in) :: position(3)
+            !! Physical position; ignored.
+        real(real64), intent(in) :: time
+            !! Evaluation time; ignored.
+        integer, intent(in) :: cell_index
+            !! Mesh cell index; ignored.
+        integer(int64), intent(in) :: cell_id
+            !! External cell ID; ignored.
+        real(real64), intent(out) :: value
+            !! Stored value.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success.
+        value = this%value
+        error = ''
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine evaluate_cell_data(this, position, time, cell_index, cell_id, &
+        value, error)
+        !! Return the value at the mesh cell index, or an error if missing.
+        class(cell_diffusion_data), intent(in) :: this
+            !! Per-cell scalar data.
+        real(real64), intent(in) :: position(3)
+            !! Physical position; ignored.
+        real(real64), intent(in) :: time
+            !! Evaluation time; ignored.
+        integer, intent(in) :: cell_index
+            !! One-based index into values.
+        integer(int64), intent(in) :: cell_id
+            !! External cell ID; ignored.
+        real(real64), intent(out) :: value
+            !! Cell value on success; zero on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a description of the failure.
+        value = 0d0
+        error = ''
+        if (.not. allocated(this%values)) then
+            error = 'Per-cell diffusion values must be allocated'
+        else if (cell_index < 1 .or. cell_index > size(this%values)) then
+            error = 'Per-cell diffusion value is missing'
+        else
+            value = this%values(cell_index)
+        end if
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_diffusion(model, conductivity, source, field_name, &
         time, matrix, rhs, error, neumann, robin, boundary_degree)
@@ -52,6 +151,84 @@ contains
         integer, optional, intent(in) :: boundary_degree
             !! Boundary quadrature exactness degree, 2 to 13; defaults to 2.
             !! Increase it for spatially varying or nonpolynomial data.
+        type(constant_diffusion_data) :: conductivity_data, source_data
+
+        conductivity_data%value = conductivity
+        source_data%value = source
+        call assemble_diffusion_core(model, conductivity_data, source_data, &
+            field_name, time, matrix, rhs, error, neumann, robin, &
+            boundary_degree, constant_input=.true.)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine assemble_diffusion_with_fields(model, conductivity, source, &
+        field_name, time, matrix, rhs, error, neumann, robin, boundary_degree, &
+        volume_degree)
+        !! Assemble steady planar diffusion with data evaluated at triangle
+        !! quadrature points. The existing boundary and mesh restrictions of
+        !! assemble_diffusion apply. Outputs are empty on error.
+        type(mesh), intent(in) :: model
+            !! Mesh of positively oriented linear XY triangles, with optional
+            !! point and linear line cells.
+        class(scalar_diffusion_data), intent(in) :: conductivity
+            !! Scalar conductivity; every evaluated value must be finite
+            !! and positive.
+        class(scalar_diffusion_data), intent(in) :: source
+            !! Source per unit planar area; evaluated values must be finite.
+        character(*), intent(in) :: field_name
+            !! Nonempty scalar field name, matched to natural conditions.
+        real(real64), intent(in) :: time
+            !! Finite time passed to volume and boundary evaluations.
+        type(csr_matrix), intent(out) :: matrix
+            !! Assembled square CSR matrix, empty on failure.
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
+            !! Assembled nodal RHS, unallocated on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a description of the failure.
+        type(neumann_condition), optional, intent(in), dimension(:) :: neumann
+            !! Prescribed outward flux descriptions, indexed by line-cell ID.
+        type(robin_condition), optional, intent(in), dimension(:) :: robin
+            !! Robin descriptions indexed by line-cell ID.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree, 2 to 13; defaults to 2.
+        integer, optional, intent(in) :: volume_degree
+            !! Triangle quadrature degree, 2 to 13; defaults to 2. Increase
+            !! for higher-order or nonpolynomial conductivity and source data.
+
+        call assemble_diffusion_core(model, conductivity, source, field_name, &
+            time, matrix, rhs, error, neumann, robin, boundary_degree, &
+            volume_degree, .false.)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine assemble_diffusion_core(model, conductivity, source, &
+        field_name, time, matrix, rhs, error, neumann, robin, &
+        boundary_degree, volume_degree, constant_input)
+        !! Assemble shared volume and natural-boundary contributions.
+        type(mesh), intent(in) :: model
+            !! Mesh of linear XY triangles and optional lower-dimensional cells.
+        class(scalar_diffusion_data), intent(in) :: conductivity
+            !! Scalar conductivity data.
+        class(scalar_diffusion_data), intent(in) :: source
+            !! Scalar source data.
+        character(*), intent(in) :: field_name
+            !! Name of the scalar field.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        type(csr_matrix), intent(out) :: matrix
+            !! Assembled matrix, empty on failure.
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
+            !! Assembled vector, unallocated on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, diagnostic on failure.
+        type(neumann_condition), optional, intent(in), dimension(:) :: neumann
+            !! Prescribed natural flux descriptions.
+        type(robin_condition), optional, intent(in), dimension(:) :: robin
+            !! Robin descriptions.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree for variable data.
+        logical, intent(in) :: constant_input
+            !! True only for the constant scalar entry point.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         class(reference_element), allocatable :: triangle, line
@@ -59,27 +236,55 @@ contains
         real(real64), allocatable, dimension(:) :: values
         real(real64), allocatable, dimension(:,:) :: ref_grad, physical_grad
         real(real64), allocatable, dimension(:,:) :: line_values
+        real(real64), allocatable, dimension(:,:) :: triangle_values
         integer, allocatable, dimension(:) :: dofs, id_table
         integer, allocatable, dimension(:) :: edge_a, edge_b, edge_count
         integer, allocatable, dimension(:) :: edge_owner, edge_cell
         logical, allocatable, dimension(:) :: used
         real(real64) :: local_matrix(3,3), local_rhs(3), integrated_shape(3)
         real(real64) :: scaled_gradients(3,2)
-        real(real64) :: det, area, reference_area
+        real(real64) :: det, area, reference_area, position(3)
+        real(real64) :: conductivity_value, source_value, average_k, weight
         integer :: i, j, p, k, cell, first, nodes(3), ntri, nt, edge_size
-        integer :: table_size, slot, a, b, degree, owner, stat
+        integer :: table_size, slot, a, b, degree, vdegree, owner, stat
         character(512) :: message
+        character(32) :: cell_text
+        character(:), allocatable :: data_error
 
         call model%validate(error)
         if (len(error) /= 0) return
-        if (.not. ieee_is_finite(conductivity) .or. &
-            .not. ieee_is_finite(source) .or. .not. ieee_is_finite(time)) then
-            error = 'Diffusion coefficients and time must be finite'
+        if (.not. ieee_is_finite(time)) then
+            error = 'Diffusion evaluation time must be finite'
             return
         end if
-        if (conductivity <= 0d0 .or. len_trim(field_name) == 0) then
-            error = 'Conductivity must be positive and field name nonempty'
+        if (len_trim(field_name) == 0) then
+            error = 'Diffusion field name must be nonempty'
             return
+        end if
+        if (constant_input) then
+            select type (conductivity)
+            type is (constant_diffusion_data)
+                conductivity_value = conductivity%value
+            class default
+                error = 'Constant conductivity data is required'
+                return
+            end select
+            select type (source)
+            type is (constant_diffusion_data)
+                source_value = source%value
+            class default
+                error = 'Constant source data is required'
+                return
+            end select
+            if (.not. ieee_is_finite(conductivity_value) .or. &
+                .not. ieee_is_finite(source_value)) then
+                error = 'Diffusion coefficients must be finite'
+                return
+            end if
+            if (conductivity_value <= 0d0) then
+                error = 'Conductivity must be positive'
+                return
+            end if
         end if
         if (.not. all(ieee_is_finite(model%coordinates))) then
             error = 'Diffusion mesh coordinates must be finite'
@@ -93,6 +298,14 @@ contains
         if (present(boundary_degree)) degree = boundary_degree
         if (degree < 2 .or. degree > 13) then
             error = 'Boundary quadrature degree must be between 2 and 13'
+            return
+        end if
+        vdegree = 1
+        if (.not. constant_input) vdegree = 2
+        if (present(volume_degree)) vdegree = volume_degree
+        if (vdegree < 1 .or. vdegree > 13 .or. &
+            (.not. constant_input .and. vdegree < 2)) then
+            error = 'Volume quadrature degree must be between 2 and 13'
             return
         end if
         nt = size(model%cell_ids)
@@ -165,14 +378,16 @@ contains
         if (len(error) /= 0) return
         call create_element(cell_triangle, triangle, error)
         if (len(error) /= 0) return
-        call create_quadrature(cell_triangle, 1, triangle_rule, error)
+        call create_quadrature(cell_triangle, vdegree, triangle_rule, error)
         if (len(error) /= 0) return
         integrated_shape = 0d0
         reference_area = sum(triangle_rule%weights)
+        allocate(triangle_values(3,size(triangle_rule%weights)))
         do p = 1, size(triangle_rule%weights)
             call triangle%evaluate(triangle_rule%points(:,p), values, &
                 error, ref_grad)
             if (len(error) /= 0) return
+            triangle_values(:,p) = values
             integrated_shape = integrated_shape + &
                 values*triangle_rule%weights(p)
         end do
@@ -194,13 +409,47 @@ contains
             ! Incorporating area before the dot product avoids squaring
             ! extreme physical gradients or underflowing k*area prematurely.
             scaled_gradients = sqrt(area)*physical_grad
+            if (constant_input) then
+                average_k = conductivity_value
+                local_rhs = source_value*(det*integrated_shape)
+            else
+                average_k = 0d0
+                local_rhs = 0d0
+                do p = 1, size(triangle_rule%weights)
+                    position = matmul(model%coordinates(:,dofs), &
+                        triangle_values(:,p))
+                    if (.not. all(ieee_is_finite(position))) then
+                        error = 'Volume quadrature position is not finite'
+                        return
+                    end if
+                    call evaluate_volume_data(conductivity, &
+                        'Conductivity', conductivity_value)
+                    if (len(error) /= 0) return
+                    if (conductivity_value <= 0d0) then
+                        error = 'Conductivity must be positive at every ' // &
+                            'volume quadrature point on cell ' // &
+                            trim(cell_text)
+                        return
+                    end if
+                    call evaluate_volume_data(source, 'Source', source_value)
+                    if (len(error) /= 0) return
+                    weight = triangle_rule%weights(p)/reference_area
+                    average_k = average_k + conductivity_value*weight
+                    local_rhs = local_rhs + source_value* &
+                        (det*(triangle_values(:,p)*triangle_rule%weights(p)))
+                end do
+                if (.not. ieee_is_finite(average_k) .or. &
+                    .not. all(ieee_is_finite(local_rhs))) then
+                    error = 'Volume quadrature produced nonfinite contributions'
+                    return
+                end if
+            end if
             do j = 1, 3
                 do i = 1, 3
-                    local_matrix(i,j) = conductivity* &
+                    local_matrix(i,j) = average_k* &
                         dot_product(scaled_gradients(i,:),scaled_gradients(j,:))
                 end do
             end do
-            local_rhs = source*(det*integrated_shape)
             call assembler%add(dofs, error, local_matrix, local_rhs)
             if (len(error) /= 0) return
         end do
@@ -231,6 +480,29 @@ contains
         end if
         call assembler%finalize(matrix, rhs, error)
     contains
+! ------------------------------------------------------------------------------
+        subroutine evaluate_volume_data(data, label, value)
+            !! Evaluate one scalar field and attach the cell ID to failures.
+            class(scalar_diffusion_data), intent(in) :: data
+                !! Conductivity or source data to evaluate.
+            character(*), intent(in) :: label
+                !! Data name used in diagnostics.
+            real(real64), intent(out) :: value
+                !! Finite value on success.
+
+            call data%evaluate(position, time, cell, model%cell_ids(cell), &
+                value, data_error)
+            write(cell_text, '(i0)') model%cell_ids(cell)
+            if (.not. allocated(data_error)) then
+                error = label // ' evaluation did not return an error ' // &
+                    'status on cell ' // trim(cell_text)
+            else if (len(data_error) /= 0) then
+                error = label // ' evaluation failed on cell ' // &
+                    trim(cell_text) // ': ' // data_error
+            else if (.not. ieee_is_finite(value)) then
+                error = label // ' must be finite on cell ' // trim(cell_text)
+            end if
+        end subroutine
 ! ------------------------------------------------------------------------------
         integer function edge_slot(first_node, second_node) result(index)
             !! Find the hash slot for an ordered pair of node indices.
