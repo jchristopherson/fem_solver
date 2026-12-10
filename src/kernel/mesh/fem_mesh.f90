@@ -7,6 +7,7 @@ module fem_mesh
     private
     public :: mesh
     public :: nodal_field
+    public :: physical_group
     public :: cell_node_count
     public :: cell_dimension
     public :: cell_point
@@ -32,6 +33,18 @@ module fem_mesh
     integer, parameter :: cell_quadrilateral8 = 11, cell_quadrilateral9 = 12
     integer, parameter :: cell_tetrahedron10 = 13
 
+    type :: physical_group
+        !! Named or unnamed mesh region containing cells of one dimension.
+        integer :: dimension = -1
+            !! Topological dimension, from 0 to 3.
+        integer(int64) :: tag = 0_int64
+            !! Positive physical tag, unique within the dimension.
+        character(:), allocatable :: name
+            !! Optional human-readable name; empty when none was provided.
+        integer, allocatable, dimension(:) :: cell_indices
+            !! One-based positions in the owning mesh cell arrays.
+    end type
+
     type :: mesh
         !! Coordinates are three-dimensional, including for planar meshes.
         !! Connectivity contains one-based indices; offsets start
@@ -50,6 +63,9 @@ module fem_mesh
             !! One-based start for each cell and the final end position.
         integer, allocatable, dimension(:) :: connectivity
             !! Concatenated one-based indices into the node arrays.
+        type(physical_group), allocatable, dimension(:) :: physical_groups
+            !! Optional physical groups. Cell indices refer to this mesh's
+            !! current cell order and must be updated if cells are reordered.
     contains
         procedure :: validate => validate_mesh
     end type
@@ -118,7 +134,7 @@ contains
             !! Mesh whose allocations, dimensions and connectivity are checked.
         character(:), allocatable, intent(out) :: error
             !! Empty on success; otherwise describes the invalid mesh.
-        integer :: i, n, nc
+        integer :: i, j, n, nc, index
 
         error = ''
         if (.not. allocated(this%coordinates) .or. &
@@ -157,6 +173,41 @@ contains
             end if
         end do
         if (any(this%connectivity < 1) .or. &
-            any(this%connectivity > n)) error = 'Invalid node index'
+            any(this%connectivity > n)) then
+            error = 'Invalid node index'
+            return
+        end if
+        if (allocated(this%physical_groups)) then
+            do i = 1, size(this%physical_groups)
+                if (this%physical_groups(i)%dimension < 0 .or. &
+                    this%physical_groups(i)%dimension > 3 .or. &
+                    this%physical_groups(i)%tag <= 0_int64 .or. &
+                    .not. allocated(this%physical_groups(i)%cell_indices)) then
+                    error = 'Invalid physical group metadata'
+                    return
+                end if
+                do j = 1, i-1
+                    if (this%physical_groups(i)%dimension == &
+                        this%physical_groups(j)%dimension .and. &
+                        this%physical_groups(i)%tag == &
+                        this%physical_groups(j)%tag) then
+                        error = 'Duplicate physical group tag'
+                        return
+                    end if
+                end do
+                do j = 1, size(this%physical_groups(i)%cell_indices)
+                    index = this%physical_groups(i)%cell_indices(j)
+                    if (index < 1 .or. index > nc) then
+                        error = 'Physical group cell index is out of range'
+                        return
+                    end if
+                    if (cell_dimension(this%cell_types(index)) /= &
+                        this%physical_groups(i)%dimension) then
+                        error = 'Physical group cell dimension does not match'
+                        return
+                    end if
+                end do
+            end do
+        end if
     end subroutine
 end module

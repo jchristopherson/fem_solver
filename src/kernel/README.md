@@ -13,12 +13,34 @@ The reader supports linear point, line, triangle, quadrilateral, tetrahedron,
 hexahedron, wedge, and pyramid cells, plus quadratic lines, triangles, 8- and
 9-node quadrilaterals, and 10-node tetrahedra, including mixed-dimensional
 meshes. Other higher-order cells, binary files and parametric nodes are
-reported as errors. Nodes must precede elements. Other MSH sections,
-including physical groups and entity metadata, are ignored and are not
-available for boundary conditions. Original node and element tags are retained.
+reported as errors. Nodes must precede elements. Physical names and entity
+physical tags are retained, including overlapping, unnamed and empty
+groups; other unrecognized MSH sections are ignored. Original node and
+element tags are retained.
 Coordinates have three components even in 2D. Connectivity uses one-based node
 indices, library `cell_*` type identifiers, and VTK-compatible node ordering.
 The Gmsh reader converts node ordering where necessary.
+
+Each `mesh%physical_groups` entry has a dimension, positive tag, optional
+name, and cell indices into the mesh. Use `collect_physical_group` to
+resolve a dimension and either a tag or a name into external cell IDs and
+deduplicated node IDs, in mesh order. These IDs can be assigned directly to
+Neumann/Robin or Dirichlet targets, respectively. A missing group, duplicate
+name within a dimension, or invalid selector reports an error. Empty groups
+return empty arrays. If elements and physical names are present, an
+`Entities` section is required to resolve their membership.
+
+```fortran
+use iso_fortran_env, only : int64
+use fem_kernel, only : mesh, collect_physical_group
+type(mesh) :: model
+integer(int64), allocatable :: cells(:), nodes(:)
+character(:), allocatable :: error
+
+! Populate model with a reader before selecting a named curve.
+call collect_physical_group(model, 1, cells, nodes, error, name='boundary')
+if (len(error) /= 0) error stop error
+```
 
 Writers accept optional scalar nodal fields. VTU includes mesh topology and
 fields; CSV contains node IDs, coordinates and fields, but not cell topology.

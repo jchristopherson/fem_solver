@@ -1,10 +1,12 @@
 module fem_kernel
     !! An umbrella module for the FEM_SOLVER kernel functionallity.
-    use fem_mesh, only : mesh, nodal_field, cell_point, cell_line, &
+    use fem_mesh, only : mesh, nodal_field, physical_group, &
+        cell_point, cell_line, &
         cell_triangle, cell_quadrilateral, cell_tetrahedron, cell_hexahedron, &
         cell_wedge, cell_pyramid, cell_line3, cell_triangle6, &
         cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron10
     use fem_mesh_io, only : mesh_reader, mesh_writer
+    use fem_regions, only : collect_physical_group
     use fem_gmsh, only : gmsh_reader
     use fem_vtu, only : vtu_writer
     use fem_csv, only : csv_writer

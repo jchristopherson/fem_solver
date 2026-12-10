@@ -13,6 +13,11 @@ triangles, unused nodes, and cells other than linear triangles, linear lines,
 and points. Lines and points do not contribute unless a line is targeted by
 a natural boundary condition.
 
+For imported Gmsh meshes, kernel physical groups can supply boundary cell
+IDs or Dirichlet node IDs via `collect_physical_group`; see the kernel mesh
+documentation. Cell indices in a physical group may also be used to populate
+per-cell material data.
+
 ### Volume data
 
 For `assemble_diffusion_with_fields`, provide a `scalar_diffusion_data`
@@ -84,6 +89,20 @@ degree, and nonpolynomial quadrature remains approximate. For the original
 constant entry point, the existing constant-coefficient integration is
 unchanged.
 
+For anisotropic planar diffusion, `assemble_diffusion_with_tensor` accepts a
+`tensor_diffusion_data` conductivity and the same scalar source data.
+`constant_tensor_diffusion_data` stores one global XY tensor and
+`cell_tensor_diffusion_data%values` stores tensors with shape `(2,2,n)` in
+mesh cell order. Extend `tensor_diffusion_data` for position- or time-varying
+conductivity; its evaluator receives the same point, time, cell index and ID
+as scalar data and returns a `(2,2)` tensor and an error status. Tensors must
+be finite, symmetric and positive definite at every sampled point. Symmetry is
+checked relative to the tensor's largest entry, with a tolerance of 64 machine
+epsilons; values within that tolerance are symmetrized. This requirement and
+quadrature accuracy between sampled points remain the caller's responsibility.
+The PDE is $-\nabla\cdot(K\nabla u)=f$, and its natural quantity is
+$q=n\cdot(K\nabla u)$.
+
 The outward natural quantity is **$q=n\cdot(k\nabla u)$**, not the outward
 physical flux $-n\cdot(k\nabla u)$. A Neumann condition adds
 $\int_{\Gamma}qv\,ds$ to the right-hand side. Robin data $a u+b q=g$
@@ -102,12 +121,23 @@ interior and non-line targets are errors. Field names must match the supplied
 name and the scalar component must be 1. Unspecified boundary edges carry
 zero natural flux. Gmsh physical groups are not used to select boundaries.
 
-The routine returns the unmodified matrix and RHS; use the kernel's
+The assembly routines return the unmodified matrix and RHS; use the kernel's
 `collect_dirichlet_dofs` and `apply_dirichlet_dofs` to impose essential
-conditions and a kernel linear solver to solve. The caller must ensure the
-problem is well posed: for example, a pure Neumann problem has a constant
-nullspace and requires compatibility and a separate gauge constraint.
-No automatic constraint, stabilization, or material-state update is applied.
+conditions and a kernel linear solver to solve. Assembly does not impose
+constraints or update material state.
+
+For an unconstrained **pure-Neumann** system, call
+`solve_diffusion_neumann` with the original matrix and RHS and a kernel
+linear solver. It checks load compatibility separately on each connected
+component, temporarily pins one node per component, and by default shifts
+each solution to zero **area-weighted finite-element mean**. To override
+the default, pass both `gauge_node_ids` and `gauge_values`, with exactly one
+unique node ID per component. The routine checks for the constant nullspace
+and rejects cross-component matrix couplings; it is not intended for systems
+with Dirichlet or Robin contributions. Compatibility uses
+`abs(sum(rhs_component)) <= tolerance * sum(abs(rhs_component))`; the
+optional `compatibility_tolerance` defaults to `1d-10`. The underlying
+linear-solver diagnostics describe the temporarily pinned system.
 
 The [steady diffusion example](../../examples/steady_diffusion.f90) assembles
 and solves a mixed Dirichlet/Neumann unit-square problem, checks its exact
@@ -118,3 +148,7 @@ path (default `steady_diffusion.vtu`).
 The [piecewise diffusion example](../../examples/piecewise_diffusion.f90)
 uses the field-based entry point with two per-cell materials and a constant
 source, checks the exact interface solution, and writes a VTU file.
+
+The [Neumann tensor example](../../examples/neumann_tensor_diffusion.f90)
+demonstrates anisotropic conductivity, compatible natural boundary fluxes,
+and the default zero-mean gauge.

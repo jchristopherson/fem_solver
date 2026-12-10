@@ -3,6 +3,10 @@ target_link_libraries(fem_mesh_io_tests PRIVATE ${PROJECT_NAME})
 add_test(
     NAME fem_mesh_io
     COMMAND fem_mesh_io_tests ${CMAKE_CURRENT_SOURCE_DIR}/data/mixed.msh
+        ${CMAKE_CURRENT_SOURCE_DIR}/data/physical_groups.msh
+        ${CMAKE_CURRENT_SOURCE_DIR}/data/bad_physical_group.msh
+        ${CMAKE_CURRENT_SOURCE_DIR}/data/missing_entities.msh
+        ${CMAKE_CURRENT_SOURCE_DIR}/data/unknown_entity.msh
 )
 add_executable(fem_boundary_conditions_tests fem_boundary_conditions_tests.f90)
 target_link_libraries(fem_boundary_conditions_tests PRIVATE ${PROJECT_NAME})

@@ -5,13 +5,14 @@ program fem_mesh_io_tests
     use fem_kernel, only : mesh, nodal_field, mesh_reader, mesh_writer, &
         gmsh_reader, vtu_writer, csv_writer, cell_triangle, cell_tetrahedron, &
         cell_triangle6, cell_tetrahedron10, cell_wedge, cell_line3, &
-        cell_quadrilateral8, cell_quadrilateral9
+        cell_quadrilateral8, cell_quadrilateral9, collect_physical_group
     implicit none
     type(mesh) :: data, invalid
     type(nodal_field) :: fields(1)
     class(mesh_reader), allocatable :: reader
     class(mesh_writer), allocatable :: writer
     character(:), allocatable :: error
+    integer(int64), allocatable :: group_cells(:), group_nodes(:)
     character(1024) :: fixture, line
     integer :: unit, ios, rows, values_seen, node_id
     real(real64) :: x, y, z, value
@@ -119,6 +120,67 @@ program fem_mesh_io_tests
         0,1,2, 0,1,2,3,4,5,6,7, 0,1,2,3,4,5,6,7,8])
     call expect_vtu_array('offsets', [6, 16, 22, 25, 33, 42])
     call expect_vtu_array('types', [22, 24, 13, 21, 23, 28])
+
+    call collect_physical_group(data, 1, group_cells, group_nodes, error, &
+        tag=1_int64)
+    call require(len(error) > 0, 'missing metadata is an error')
+    call get_command_argument(2, fixture)
+    call reader%read(trim(fixture), invalid, error)
+    call require(error == '', 'read physical groups: ' // error)
+    call collect_physical_group(invalid, 1, group_cells, group_nodes, error, &
+        name='boundary')
+    call require(error == '', 'select named physical group: ' // error)
+    call require(all(group_cells == [101_int64, 102_int64]), &
+        'named group cell IDs')
+    call require(all(group_nodes == [10_int64, 20_int64, 30_int64]), &
+        'group node IDs are deduplicated and retain mesh order')
+    call collect_physical_group(invalid, 1, group_cells, group_nodes, error, &
+        tag=2_int64)
+    call require(error == '', 'select unnamed group: ' // error)
+    call require(size(group_cells) == 1 .and. group_cells(1) == 101_int64, &
+        'overlapping group membership')
+    call collect_physical_group(invalid, 2, group_cells, group_nodes, error, &
+        name='domain')
+    call require(error == '', 'select surface group: ' // error)
+    call require(size(group_cells) == 1 .and. group_cells(1) == 103_int64, &
+        'surface group contains triangle')
+    call collect_physical_group(invalid, 1, group_cells, group_nodes, error, &
+        name='unused')
+    call require(error == '', 'select empty group: ' // error)
+    call require(size(group_cells) == 0 .and. size(group_nodes) == 0, &
+        'empty group has empty outputs')
+    call collect_physical_group(invalid, 1, group_cells, group_nodes, error, &
+        name='duplicate')
+    call require(len(error) > 0, 'duplicate names are ambiguous')
+    call require(.not. allocated(group_cells) .and. &
+        .not. allocated(group_nodes), 'failed selection has no outputs')
+    call collect_physical_group(invalid, 2, group_cells, group_nodes, error, &
+        tag=1_int64)
+    call require(len(error) > 0, 'group lookup uses dimension')
+    call collect_physical_group(invalid, 1, group_cells, group_nodes, error, &
+        tag=1_int64, name='boundary')
+    call require(len(error) > 0, 'reject multiple selectors')
+    call collect_physical_group(invalid, 1, group_cells, group_nodes, error)
+    call require(len(error) > 0, 'reject absent selector')
+    call collect_physical_group(invalid, 1, group_cells, group_nodes, error, &
+        tag=0_int64)
+    call require(len(error) > 0, 'reject invalid group tag')
+    data = invalid
+    data%physical_groups(1)%cell_indices = [size(data%cell_ids)+1]
+    call collect_physical_group(data, 1, group_cells, group_nodes, error, &
+        name='boundary')
+    call require(len(error) > 0, 'reject invalid group cell indices')
+    call get_command_argument(3, fixture)
+    call reader%read(trim(fixture), invalid, error)
+    call require(len(error) > 0, 'reject repeated entity physical tags')
+    call require(.not. allocated(invalid%coordinates), &
+        'malformed metadata does not return a partial mesh')
+    call get_command_argument(4, fixture)
+    call reader%read(trim(fixture), invalid, error)
+    call require(len(error) > 0, 'reject groups with unknown membership')
+    call get_command_argument(5, fixture)
+    call reader%read(trim(fixture), invalid, error)
+    call require(len(error) > 0, 'reject elements with unknown entities')
 contains
     subroutine require(condition, message)
         logical, intent(in) :: condition

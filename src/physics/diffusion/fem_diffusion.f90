@@ -19,6 +19,10 @@ module fem_diffusion
     public :: scalar_diffusion_data
     public :: constant_diffusion_data
     public :: cell_diffusion_data
+    public :: assemble_diffusion_with_tensor
+    public :: tensor_diffusion_data
+    public :: constant_tensor_diffusion_data
+    public :: cell_tensor_diffusion_data
 
     type, abstract :: scalar_diffusion_data
         !! Extend to supply conductivity or source data at a quadrature point.
@@ -43,6 +47,28 @@ module fem_diffusion
         procedure :: evaluate => evaluate_cell_data
     end type
 
+    type, abstract :: tensor_diffusion_data
+        !! Extend to supply an XY conductivity tensor at a quadrature point.
+    contains
+        procedure(evaluate_tensor_data), deferred :: evaluate
+    end type
+
+    type, extends(tensor_diffusion_data) :: constant_tensor_diffusion_data
+        !! Position- and time-independent XY conductivity tensor.
+        real(real64) :: value(2,2) = 0d0
+            !! Conductivity in global XY coordinates.
+    contains
+        procedure :: evaluate => evaluate_constant_tensor
+    end type
+
+    type, extends(tensor_diffusion_data) :: cell_tensor_diffusion_data
+        !! Piecewise constant XY tensors indexed by mesh cell position.
+        real(real64), allocatable, dimension(:,:,:) :: values
+            !! Array shaped (2,2,n), indexed by the mesh cell array position.
+    contains
+        procedure :: evaluate => evaluate_cell_tensor
+    end type
+
     abstract interface
         subroutine evaluate_diffusion_data(this, position, time, cell_index, &
             cell_id, value, error)
@@ -64,8 +90,78 @@ module fem_diffusion
             character(:), allocatable, intent(out) :: error
                 !! Allocated empty string on success, diagnostic on failure.
         end subroutine
+        subroutine evaluate_tensor_data(this, position, time, cell_index, &
+            cell_id, value, error)
+            !! Evaluate conductivity without modifying committed state.
+            import :: tensor_diffusion_data, real64, int64
+            class(tensor_diffusion_data), intent(in) :: this
+                !! Tensor data implementation.
+            real(real64), intent(in) :: position(3)
+                !! Physical quadrature point; z is zero.
+            real(real64), intent(in) :: time
+                !! Finite evaluation time.
+            integer, intent(in) :: cell_index
+                !! One-based index into mesh cell arrays.
+            integer(int64), intent(in) :: cell_id
+                !! External triangle ID.
+            real(real64), intent(out) :: value(2,2)
+                !! Conductivity tensor in global XY coordinates.
+            character(:), allocatable, intent(out) :: error
+                !! Allocated empty string on success, diagnostic on failure.
+        end subroutine
     end interface
 contains
+! ------------------------------------------------------------------------------
+    subroutine evaluate_constant_tensor(this, position, time, cell_index, &
+        cell_id, value, error)
+        !! Return the stored conductivity tensor.
+        class(constant_tensor_diffusion_data), intent(in) :: this
+            !! Constant tensor data.
+        real(real64), intent(in) :: position(3)
+            !! Physical position; ignored.
+        real(real64), intent(in) :: time
+            !! Evaluation time; ignored.
+        integer, intent(in) :: cell_index
+            !! Mesh cell index; ignored.
+        integer(int64), intent(in) :: cell_id
+            !! External cell ID; ignored.
+        real(real64), intent(out) :: value(2,2)
+            !! Stored conductivity tensor.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success.
+        value = this%value
+        error = ''
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine evaluate_cell_tensor(this, position, time, cell_index, cell_id, &
+        value, error)
+        !! Return the tensor at the mesh cell index, or an error if missing.
+        class(cell_tensor_diffusion_data), intent(in) :: this
+            !! Per-cell tensor data.
+        real(real64), intent(in) :: position(3)
+            !! Physical position; ignored.
+        real(real64), intent(in) :: time
+            !! Evaluation time; ignored.
+        integer, intent(in) :: cell_index
+            !! One-based index into the final dimension of values.
+        integer(int64), intent(in) :: cell_id
+            !! External cell ID; ignored.
+        real(real64), intent(out) :: value(2,2)
+            !! Cell tensor on success; zero on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a description of the failure.
+        value = 0d0
+        error = ''
+        if (.not. allocated(this%values)) then
+            error = 'Per-cell tensor values must be allocated'
+        else if (size(this%values,1) /= 2 .or. size(this%values,2) /= 2) then
+            error = 'Per-cell tensors must have shape (2,2,n)'
+        else if (cell_index < 1 .or. cell_index > size(this%values,3)) then
+            error = 'Per-cell tensor value is missing'
+        else
+            value = this%values(:,:,cell_index)
+        end if
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine evaluate_constant_data(this, position, time, cell_index, &
         cell_id, value, error)
@@ -199,9 +295,47 @@ contains
             volume_degree, .false.)
     end subroutine
 ! ------------------------------------------------------------------------------
+    subroutine assemble_diffusion_with_tensor(model, conductivity, source, &
+        field_name, time, matrix, rhs, error, neumann, robin, boundary_degree, &
+        volume_degree)
+        !! Assemble planar diffusion with a symmetric positive-definite XY
+        !! conductivity tensor evaluated at each volume quadrature point.
+        !! The mesh, boundary and output contracts match assemble_diffusion.
+        type(mesh), intent(in) :: model
+            !! Mesh of positively oriented linear XY triangles, with optional
+            !! point and linear line cells.
+        class(tensor_diffusion_data), intent(in) :: conductivity
+            !! Finite symmetric positive-definite conductivity at every point.
+        class(scalar_diffusion_data), intent(in) :: source
+            !! Source per unit planar area; evaluated values must be finite.
+        character(*), intent(in) :: field_name
+            !! Nonempty scalar field name, matched to natural conditions.
+        real(real64), intent(in) :: time
+            !! Finite time passed to volume and boundary evaluations.
+        type(csr_matrix), intent(out) :: matrix
+            !! Assembled square CSR matrix, empty on failure.
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
+            !! Assembled nodal RHS, unallocated on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a description of the failure.
+        type(neumann_condition), optional, intent(in), dimension(:) :: neumann
+            !! Prescribed outward flux descriptions, indexed by line-cell ID.
+        type(robin_condition), optional, intent(in), dimension(:) :: robin
+            !! Robin descriptions indexed by line-cell ID.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree, 2 to 13; defaults to 2.
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree, 2 to 13; defaults to 2.
+        type(constant_diffusion_data) :: unused_scalar
+
+        call assemble_diffusion_core(model, unused_scalar, source, field_name, &
+            time, matrix, rhs, error, neumann, robin, boundary_degree, &
+            volume_degree, .false., conductivity)
+    end subroutine
+! ------------------------------------------------------------------------------
     subroutine assemble_diffusion_core(model, conductivity, source, &
         field_name, time, matrix, rhs, error, neumann, robin, &
-        boundary_degree, volume_degree, constant_input)
+        boundary_degree, volume_degree, constant_input, tensor)
         !! Assemble shared volume and natural-boundary contributions.
         type(mesh), intent(in) :: model
             !! Mesh of linear XY triangles and optional lower-dimensional cells.
@@ -229,6 +363,8 @@ contains
             !! Volume quadrature degree for variable data.
         logical, intent(in) :: constant_input
             !! True only for the constant scalar entry point.
+        class(tensor_diffusion_data), optional, intent(in) :: tensor
+            !! Tensor conductivity; when present, scalar conductivity is unused.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         class(reference_element), allocatable :: triangle, line
@@ -245,6 +381,8 @@ contains
         real(real64) :: scaled_gradients(3,2)
         real(real64) :: det, area, reference_area, position(3)
         real(real64) :: conductivity_value, source_value, average_k, weight
+        real(real64) :: tensor_value(2,2), average_tensor(2,2), scaled(2,2)
+        real(real64) :: tensor_scale, offdiag
         integer :: i, j, p, k, cell, first, nodes(3), ntri, nt, edge_size
         integer :: table_size, slot, a, b, degree, vdegree, owner, stat
         character(512) :: message
@@ -414,6 +552,7 @@ contains
                 local_rhs = source_value*(det*integrated_shape)
             else
                 average_k = 0d0
+                average_tensor = 0d0
                 local_rhs = 0d0
                 do p = 1, size(triangle_rule%weights)
                     position = matmul(model%coordinates(:,dofs), &
@@ -422,23 +561,33 @@ contains
                         error = 'Volume quadrature position is not finite'
                         return
                     end if
-                    call evaluate_volume_data(conductivity, &
-                        'Conductivity', conductivity_value)
-                    if (len(error) /= 0) return
-                    if (conductivity_value <= 0d0) then
-                        error = 'Conductivity must be positive at every ' // &
-                            'volume quadrature point on cell ' // &
-                            trim(cell_text)
-                        return
+                    if (present(tensor)) then
+                        call evaluate_tensor()
+                        if (len(error) /= 0) return
+                    else
+                        call evaluate_volume_data(conductivity, &
+                            'Conductivity', conductivity_value)
+                        if (len(error) /= 0) return
+                        if (conductivity_value <= 0d0) then
+                            error = 'Conductivity must be positive at every ' // &
+                                'volume quadrature point on cell ' // &
+                                trim(cell_text)
+                            return
+                        end if
                     end if
                     call evaluate_volume_data(source, 'Source', source_value)
                     if (len(error) /= 0) return
                     weight = triangle_rule%weights(p)/reference_area
-                    average_k = average_k + conductivity_value*weight
+                    if (present(tensor)) then
+                        average_tensor = average_tensor + tensor_value*weight
+                    else
+                        average_k = average_k + conductivity_value*weight
+                    end if
                     local_rhs = local_rhs + source_value* &
                         (det*(triangle_values(:,p)*triangle_rule%weights(p)))
                 end do
                 if (.not. ieee_is_finite(average_k) .or. &
+                    .not. all(ieee_is_finite(average_tensor)) .or. &
                     .not. all(ieee_is_finite(local_rhs))) then
                     error = 'Volume quadrature produced nonfinite contributions'
                     return
@@ -446,8 +595,14 @@ contains
             end if
             do j = 1, 3
                 do i = 1, 3
-                    local_matrix(i,j) = average_k* &
-                        dot_product(scaled_gradients(i,:),scaled_gradients(j,:))
+                    if (present(tensor)) then
+                        local_matrix(i,j) = dot_product(scaled_gradients(i,:), &
+                            matmul(average_tensor,scaled_gradients(j,:)))
+                    else
+                        local_matrix(i,j) = average_k* &
+                            dot_product(scaled_gradients(i,:), &
+                                scaled_gradients(j,:))
+                    end if
                 end do
             end do
             call assembler%add(dofs, error, local_matrix, local_rhs)
@@ -480,6 +635,45 @@ contains
         end if
         call assembler%finalize(matrix, rhs, error)
     contains
+! ------------------------------------------------------------------------------
+        subroutine evaluate_tensor()
+            !! Evaluate and validate an XY tensor at the current point.
+            call tensor%evaluate(position, time, cell, model%cell_ids(cell), &
+                tensor_value, data_error)
+            write(cell_text, '(i0)') model%cell_ids(cell)
+            if (.not. allocated(data_error)) then
+                error = 'Tensor evaluation did not return an error status'
+                return
+            else if (len(data_error) /= 0) then
+                error = 'Tensor evaluation failed on cell ' // &
+                    trim(cell_text) // ': ' // data_error
+                return
+            end if
+            if (.not. all(ieee_is_finite(tensor_value))) then
+                error = 'Conductivity tensor must be finite on cell ' // &
+                    trim(cell_text)
+                return
+            end if
+            tensor_scale = maxval(abs(tensor_value))
+            if (tensor_scale <= 0d0) then
+                error = 'Conductivity tensor must be positive definite'
+                return
+            end if
+            scaled = tensor_value/tensor_scale
+            if (abs(scaled(1,2)-scaled(2,1)) > 64d0*epsilon(1d0)) then
+                error = 'Conductivity tensor must be symmetric'
+                return
+            end if
+            offdiag = 0.5d0*scaled(1,2)+0.5d0*scaled(2,1)
+            if (scaled(1,1) <= 0d0 .or. scaled(2,2) <= 0d0 .or. &
+                scaled(1,1)*scaled(2,2)-offdiag*offdiag <= 0d0) then
+                error = 'Conductivity tensor must be positive definite'
+                return
+            end if
+            tensor_value(1,2) = 0.5d0*tensor_value(1,2) + &
+                0.5d0*tensor_value(2,1)
+            tensor_value(2,1) = tensor_value(1,2)
+        end subroutine
 ! ------------------------------------------------------------------------------
         subroutine evaluate_volume_data(data, label, value)
             !! Evaluate one scalar field and attach the cell ID to failures.
