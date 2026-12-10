@@ -14,7 +14,7 @@ if(NOT linalg_FOUND)
   FetchContent_Declare(
     linalg
     GIT_REPOSITORY "https://github.com/jchristopherson/linalg.git"
-    GIT_TAG v4.0.0
+    GIT_TAG master
   )
   FetchContent_MakeAvailable(linalg)
   if(NOT TARGET linalg::linalg)
@@ -27,9 +27,22 @@ if(NOT autodiff_FOUND)
   FetchContent_Declare(
     autodiff
     GIT_REPOSITORY "https://github.com/jchristopherson/autodiff.git"
-    GIT_TAG v1.1.0
+    GIT_TAG main
   )
   FetchContent_MakeAvailable(autodiff)
+endif()
+
+find_package(diffeq 3.3 CONFIG QUIET)
+if (NOT diffeq_FOUND)
+  FetchContent_Declare(
+    diffeq
+    GIT_REPOSITORY "https://github.com/jchristopherson/diffeq"
+    GIT_TAG main
+  )
+  FetchContent_MakeAvailable(diffeq)
+  if(NOT TARGET diffeq::diffeq)
+    add_library(diffeq::diffeq ALIAS diffeq)
+  endif()
 endif()
 
 # Confgiure everything

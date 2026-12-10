@@ -187,4 +187,76 @@ if (len(error) /= 0) error stop error
 The nodal map does not model variable DOF counts, constraints, or named
 fields. Callers with other layouts may supply their own global indices
 directly to an `assembly_target`. Assembly does not compute local
-contributions or apply boundary conditions; solvers are not yet implemented.
+contributions or apply boundary conditions.
+
+## Linear systems and prescribed DOFs
+
+`collect_dirichlet_dofs` translates Dirichlet descriptions for one named
+nodal field into global DOFs and evaluated values. The caller supplies the
+mesh, its `nodal_dof_map`, the field name, the conditions, and the evaluation
+time. The map must have been initialized for that mesh's current node order;
+the routine checks the node count but cannot verify that ordering. Target IDs
+must each identify exactly one mesh node. Components must exist in the map.
+Duplicate prescriptions are coalesced if their values agree exactly;
+conflicting values are errors. Values, target coordinates, and time must be
+finite. This routine currently searches mesh IDs for each target, so mapping
+many targets on a large mesh can be expensive.
+
+`apply_dirichlet_dofs` accepts those arrays, or directly supplied global DOFs,
+and produces an independent CSR system. It subtracts prescribed-column
+contributions from free rows, removes constrained columns and rows, and sets
+each constrained row to an identity equation. Nonzero prescribed values and
+nonsymmetric matrices are supported; a symmetric matrix remains symmetric.
+Duplicate DOFs must have exactly equal values. Empty constraint lists are
+allowed. The original matrix and RHS are unchanged, allowing reactions to be
+computed from `A*x - rhs` after the solve. Outputs are unallocated on failure.
+This enforces essential constraints only; Neumann and Robin contributions
+still need physics-specific assembly.
+
+`linear_system_solver` defines the sparse linear solve interface;
+`csr_gmres_solver` implements restarted GMRES through `linalg`. It starts
+from zero and defaults to no preconditioner; set `use_ilut` for an ILUT
+right preconditioner. Its controls are `relative_tolerance`,
+`absolute_tolerance`, `restart` (zero selects the linalg default),
+`max_matvecs`, and `drop_tolerance`. Convergence requires the true residual
+to satisfy `norm2(rhs - A*x) <= relative_tolerance*norm2(rhs) +
+absolute_tolerance`. The matvec budget counts backend-requested products,
+not the final true-residual check. `iterative_solver_info` reports the
+backend status, convergence, counts, and residual norms. Invalid input,
+ILUT breakdown, and failure to converge return a nonempty error and an
+unallocated solution; no preconditioner fallback is attempted.
+
+The following block continues the assembly example above:
+
+```fortran
+block
+    use fem_kernel, only : dirichlet_condition, constant_boundary_value, &
+        collect_dirichlet_dofs, apply_dirichlet_dofs, csr_gmres_solver, &
+        iterative_solver_info
+    type(dirichlet_condition) :: condition, conditions(1)
+    type(csr_matrix) :: constrained
+    type(csr_gmres_solver) :: solver
+    type(iterative_solver_info) :: info
+    integer, allocatable :: fixed_dofs(:)
+    real(real64), allocatable :: fixed_values(:), constrained_rhs(:), solution(:)
+
+    ! Use an actual node ID from model and the field represented by map.
+    condition%field_name = 'temperature'
+    condition%target_ids = [model%node_ids(1)]
+    condition%value = constant_boundary_value(300.0d0)
+    conditions(1) = condition
+    call collect_dirichlet_dofs(model, map, 'temperature', conditions, 0.0d0, &
+        fixed_dofs, fixed_values, error)
+    if (len(error) /= 0) error stop error
+    call apply_dirichlet_dofs(matrix, rhs, fixed_dofs, fixed_values, &
+        constrained, constrained_rhs, error)
+    if (len(error) /= 0) error stop error
+    call solver%solve(constrained, constrained_rhs, solution, info, error)
+    if (len(error) /= 0) error stop error
+end block
+```
+
+With the tested Windows MinGW gfortran 15.2 shared build, assigning a
+polymorphic boundary value directly to an element of a condition array can
+produce an invalid dispatch table. Initialize a scalar condition and copy it
+into the array as shown above.

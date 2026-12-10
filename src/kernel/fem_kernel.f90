@@ -14,4 +14,7 @@ module fem_kernel
     use fem_elements, only : reference_element, create_element
     use fem_quadrature, only : quadrature_rule, create_quadrature
     use fem_assembly, only : nodal_dof_map, assembly_target, csr_assembler
+    use fem_dirichlet, only : collect_dirichlet_dofs, apply_dirichlet_dofs
+    use fem_linear_solvers, only : linear_system_solver, csr_gmres_solver, &
+        iterative_solver_info
 end module

@@ -21,6 +21,7 @@ target_link_libraries(
     PUBLIC
     linalg::linalg
     autodiff::autodiff
+    diffeq::diffeq
     OpenMP::OpenMP_Fortran
 )
 if (CMAKE_Fortran_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
