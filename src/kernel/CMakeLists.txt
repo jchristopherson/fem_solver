@@ -5,6 +5,8 @@ set(FEM_KERNEL_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/io/fem_vtu.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/io/fem_csv.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/constraints/fem_boundary_conditions.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/elements/fem_elements.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/quadrature/fem_quadrature.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_kernel.f90
     PARENT_SCOPE
 )

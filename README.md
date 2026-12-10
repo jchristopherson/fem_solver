@@ -94,6 +94,53 @@ including whether `b` is nonzero, are not checked. Boundary conditions are
 descriptions only, not assembled or enforced. Gmsh physical groups are not
 currently imported.
 
-Assembly, elements, quadrature and solvers are not yet implemented. The
-existing autodiff dependency is available for future element-level
-differentiation; the mesh and I/O layer does not depend on it.
+## Reference elements and quadrature
+
+`create_element` constructs a polymorphic `reference_element` for each
+currently supported 2D and 3D mesh topology: 3- and 6-node triangles, 4-,
+8-, and 9-node quadrilaterals, 4- and 10-node tetrahedra, 8-node hexahedra,
+6-node wedges, and 5-node pyramids. The abstract type can be extended for
+other element families. `reference_nodes` returns coordinates in mesh
+connectivity order. `evaluate` returns shape values and, optionally,
+derivatives with respect to reference coordinates. Derivatives use the
+autodiff dependency. Physical mappings, physical gradients and element
+assembly are not yet implemented.
+
+The reference triangle and tetrahedron have nonnegative coordinates whose sum
+is at most one. Quadrilaterals and hexahedra use `[-1,1]` in each coordinate.
+The wedge uses the reference triangle times `[-1,1]`; its first three nodes
+are `(0,0,-1)`, `(0,1,-1)`, `(1,0,-1)`, matching the kernel's mesh ordering.
+The pyramid uses `0 <= z <= 1` and `abs(x), abs(y) <= 1-z`, with its apex at
+`(0,0,1)`. Pyramid shape values are defined at the apex, but gradients there
+are path-dependent and evaluation returns an error when they are requested.
+All element evaluations permit extrapolation except at singular pyramid
+positions; nonfinite inputs and results return errors.
+
+`create_quadrature` generates reference rules for these element types and for
+linear and quadratic lines. Its degree parameter ranges from 0 to 13 and
+guarantees exact integration of reference-domain polynomials of that **total**
+degree or less. Rules use tensor-product Gauss-Legendre integration and
+coordinate transformations, so they are not necessarily minimal-point rules.
+Pyramid shape functions, distorted-element mappings, and physical integrands
+can be nonpolynomial; polynomial exactness does not guarantee their exact
+integration. Choosing an adequate rule remains the caller's responsibility.
+
+```fortran
+use iso_fortran_env, only : real64
+use fem_kernel, only : reference_element, create_element, &
+    quadrature_rule, create_quadrature, cell_triangle6
+implicit none
+class(reference_element), allocatable :: element
+type(quadrature_rule) :: rule
+real(real64), allocatable :: values(:), gradients(:,:)
+character(:), allocatable :: error
+
+call create_element(cell_triangle6, element, error)
+if (len(error) /= 0) error stop error
+call create_quadrature(cell_triangle6, 4, rule, error)
+if (len(error) /= 0) error stop error
+call element%evaluate(rule%points(:,1), values, error, gradients)
+if (len(error) /= 0) error stop error
+```
+
+Assembly and solvers are not yet implemented.

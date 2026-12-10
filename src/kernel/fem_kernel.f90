@@ -11,4 +11,6 @@ module fem_kernel
     use fem_boundary_conditions, only : boundary_value, &
         constant_boundary_value, boundary_condition, dirichlet_condition, &
         neumann_condition, robin_condition
+    use fem_elements, only : reference_element, create_element
+    use fem_quadrature, only : quadrature_rule, create_quadrature
 end module
