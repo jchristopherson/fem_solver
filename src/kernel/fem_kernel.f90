@@ -8,4 +8,7 @@ module fem_kernel
     use fem_gmsh, only : gmsh_reader
     use fem_vtu, only : vtu_writer
     use fem_csv, only : csv_writer
+    use fem_boundary_conditions, only : boundary_value, &
+        constant_boundary_value, boundary_condition, dirichlet_condition, &
+        neumann_condition, robin_condition
 end module

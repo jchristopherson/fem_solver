@@ -52,6 +52,48 @@ call csv%write('nodes.csv', model, error, temperature)
 if (len(error) /= 0) error stop error
 ```
 
-Assembly, boundary conditions, elements, quadrature and solvers are not yet
-implemented. The existing autodiff dependency is available for future
-element-level differentiation; the mesh and I/O layer does not depend on it.
+## Boundary condition descriptions
+
+`dirichlet_condition`, `neumann_condition`, and `robin_condition` extend the
+abstract `boundary_condition` type. Each describes one field component,
+identified by a field name and a one-based component number. Dirichlet targets
+are node IDs; Neumann and Robin targets are IDs of boundary cells (edges in 2D
+or faces in 3D). IDs refer to `mesh%node_ids` and `mesh%cell_ids`, not array
+indices. Repeated IDs denote the same target, not repeated loads.
+IDs may be any integers accepted by the mesh; the Gmsh reader itself requires
+positive IDs.
+
+Dirichlet data prescribes `u`; Neumann data prescribes `q`; Robin data
+describes `a*u + b*q = g`. `q` is the outward natural boundary quantity for
+the field component, whose units and sign convention are defined by the
+physics layer. Use multiple conditions for different vector components.
+Boundary values are scalar `boundary_value` objects evaluated at a
+three-component position and a time. `constant_boundary_value` is provided;
+extend `boundary_value` and implement `evaluate` for spatially or temporally
+varying data.
+
+```fortran
+use iso_fortran_env, only : int64
+use fem_kernel, only : dirichlet_condition, constant_boundary_value
+implicit none
+type(dirichlet_condition) :: fixed
+character(:), allocatable :: error
+
+fixed%field_name = 'temperature'
+fixed%target_ids = [10_int64, 20_int64]
+fixed%value = constant_boundary_value(300.0d0)
+call fixed%validate(error)
+if (len(error) /= 0) error stop error
+```
+
+`validate` checks the description's required allocations and basic metadata,
+not whether IDs exist, cells are actually on the boundary, the field/component
+exists, or values are physically meaningful. The physics and solver layers
+must perform those checks and apply the conditions; Robin coefficients,
+including whether `b` is nonzero, are not checked. Boundary conditions are
+descriptions only, not assembled or enforced. Gmsh physical groups are not
+currently imported.
+
+Assembly, elements, quadrature and solvers are not yet implemented. The
+existing autodiff dependency is available for future element-level
+differentiation; the mesh and I/O layer does not depend on it.
