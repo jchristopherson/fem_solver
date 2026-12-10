@@ -39,9 +39,9 @@ contains
             !! Empty on success, otherwise a description of the failure.
         logical, allocatable, dimension(:) :: fixed
         real(real64), allocatable, dimension(:) :: prescribed
-        integer, allocatable, dimension(:) :: result_dofs
+        integer, allocatable, dimension(:) :: result_dofs, table
         real(real64), allocatable, dimension(:) :: result_values
-        integer :: i, j, node, count_nodes, dof, n, k, stat
+        integer :: i, j, node, dof, n, k, stat, slot, table_size
         real(real64) :: value
         character(512) :: message
         character(:), allocatable :: local_error
@@ -53,8 +53,12 @@ contains
             return
         end if
         n = size(model%node_ids)
-        if (n == 0 .or. n == huge(n)) then
+        if (n == 0) then
             error = 'Dirichlet mapping requires at least one node'
+            return
+        end if
+        if (n > (huge(n)-1)/2) then
+            error = 'Node count exceeds Dirichlet lookup capacity'
             return
         end if
         call map%node_dof(n, 1, dof, error)
@@ -64,7 +68,8 @@ contains
             error = 'DOF map node count does not match mesh'
             return
         end if
-        allocate(fixed(map%size()), prescribed(map%size()), &
+        table_size = 2*n+1
+        allocate(fixed(map%size()), prescribed(map%size()), table(table_size), &
             stat=stat, errmsg=message)
         if (stat /= 0) then
             error = 'Cannot allocate Dirichlet mapping: ' // trim(message)
@@ -72,6 +77,20 @@ contains
         end if
         fixed = .false.
         prescribed = 0d0
+        table = 0
+        do i = 1, n
+            slot = int(modulo(model%node_ids(i), int(table_size, int64)))+1
+            do while (table(slot) /= 0)
+                node = abs(table(slot))
+                if (model%node_ids(node) == model%node_ids(i)) exit
+                slot = mod(slot, table_size)+1
+            end do
+            if (table(slot) == 0) then
+                table(slot) = i
+            else
+                table(slot) = -abs(table(slot))
+            end if
+        end do
         do i = 1, size(conditions)
             call conditions(i)%validate(error)
             if (len(error) /= 0) return
@@ -80,13 +99,19 @@ contains
                 return
             end if
             do j = 1, size(conditions(i)%target_ids)
-                count_nodes = count(model%node_ids == conditions(i)%target_ids(j))
-                if (count_nodes /= 1) then
+                slot = int(modulo(conditions(i)%target_ids(j), &
+                    int(table_size, int64)))+1
+                do while (table(slot) /= 0)
+                    node = abs(table(slot))
+                    if (model%node_ids(node) == &
+                        conditions(i)%target_ids(j)) exit
+                    slot = mod(slot, table_size)+1
+                end do
+                if (table(slot) <= 0) then
                     error = 'Dirichlet node ID is missing or ambiguous'
                     return
                 end if
-                node = findloc(model%node_ids, conditions(i)%target_ids(j), &
-                    dim=1)
+                node = table(slot)
                 call map%node_dof(node, conditions(i)%component, dof, error)
                 if (len(error) /= 0) return
                 if (.not. all(ieee_is_finite(model%coordinates(:,node)))) then

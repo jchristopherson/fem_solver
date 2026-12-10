@@ -83,8 +83,9 @@ if (len(error) /= 0) error stop error
 not whether IDs exist, cells are actually on the boundary, the field/component
 exists, or values are physically meaningful. The physics and solver layers
 must perform those checks and apply the conditions; Robin coefficients,
-including whether $b$ is nonzero, are not checked. Boundary conditions are
-descriptions only, not assembled or enforced.
+including whether $b$ is nonzero, are not checked. The descriptions do not
+assemble or enforce themselves; see the linear-system section for Dirichlet
+enforcement.
 
 ## Reference elements and quadrature
 
@@ -199,8 +200,7 @@ the routine checks the node count but cannot verify that ordering. Target IDs
 must each identify exactly one mesh node. Components must exist in the map.
 Duplicate prescriptions are coalesced if their values agree exactly;
 conflicting values are errors. Values, target coordinates, and time must be
-finite. This routine currently searches mesh IDs for each target, so mapping
-many targets on a large mesh can be expensive.
+finite. An open-addressed index maps mesh IDs to nodes.
 
 `apply_dirichlet_dofs` accepts those arrays, or directly supplied global DOFs,
 and produces an independent CSR system. It subtracts prescribed-column
@@ -224,7 +224,8 @@ absolute_tolerance`. The matvec budget counts backend-requested products,
 not the final true-residual check. `iterative_solver_info` reports the
 backend status, convergence, counts, and residual norms. Invalid input,
 ILUT breakdown, and failure to converge return a nonempty error and an
-unallocated solution; no preconditioner fallback is attempted.
+unallocated solution; no preconditioner fallback is attempted. A small
+residual does not prove that the matrix is nonsingular or the solution unique.
 
 The following block continues the assembly example above:
 

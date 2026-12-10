@@ -126,6 +126,11 @@ program fem_linear_solvers_tests
     call collect_dirichlet_dofs(model, vector_map, 'displacement', &
         conditions, nan, dofs, values, error)
     call require(len(error) > 0, 'reject nonfinite evaluation time')
+    constant%value = constant_boundary_value(nan)
+    conditions(2) = constant
+    call collect_dirichlet_dofs(model, vector_map, 'displacement', &
+        conditions, 2d0, dofs, values, error)
+    call require(len(error) > 0, 'reject nonfinite evaluated value')
 
     ! Assemble a two-element bar and prescribe a nonzero displacement.
     call assembler%initialize(3, error)
@@ -235,6 +240,22 @@ program fem_linear_solvers_tests
     call solver%solve(matrix, rhs, x, info, error)
     call require(len(error) > 0 .and. .not. info%converged .and. &
         .not. allocated(x), 'report exhausted GMRES budget')
+    call assembler%initialize(2, error)
+    call assembler%add([1,2], error, &
+        matrix=reshape([0d0,1d0,1d0,1d0], [2,2]), vector=[1d0,2d0])
+    call assembler%finalize(matrix, rhs, error)
+    solver%max_matvecs = 300
+    call solver%solve(matrix, rhs, x, info, error)
+    call require(error == '' .and. info%converged, &
+        'solve without ILUT when diagonal has a zero')
+    call require(all(abs(x-[1d0,1d0]) < 1d-7), 'zero diagonal solution')
+    call assembler%initialize(2, error)
+    call assembler%add([1,2], error, &
+        matrix=reshape([1d0,0d0,0d0,0d0], [2,2]), vector=[1d0,1d0])
+    call assembler%finalize(matrix, rhs, error)
+    call solver%solve(matrix, rhs, x, info, error)
+    call require(len(error) > 0 .and. .not. info%converged .and. &
+        .not. allocated(x), 'report inconsistent singular system')
 contains
     subroutine require(condition, message)
         logical, intent(in) :: condition
