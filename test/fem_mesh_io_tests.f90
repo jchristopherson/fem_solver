@@ -1,0 +1,196 @@
+! Copyright (c) 2026 Jason Christopherson
+! SPDX-License-Identifier: MIT
+program fem_mesh_io_tests
+    use iso_fortran_env, only : real64, int64
+    use fem_kernel, only : mesh, nodal_field, mesh_reader, mesh_writer, &
+        gmsh_reader, vtu_writer, csv_writer, cell_triangle, cell_tetrahedron, &
+        cell_triangle6, cell_tetrahedron10, cell_wedge, cell_line3, &
+        cell_quadrilateral8, cell_quadrilateral9
+    implicit none
+    type(mesh) :: data, invalid
+    type(nodal_field) :: fields(1)
+    class(mesh_reader), allocatable :: reader
+    class(mesh_writer), allocatable :: writer
+    character(:), allocatable :: error
+    character(1024) :: fixture, line
+    integer :: unit, ios, rows, values_seen, node_id
+    real(real64) :: x, y, z, value
+    logical :: found
+
+    call get_command_argument(1, fixture)
+    allocate(gmsh_reader :: reader)
+    call reader%read(trim(fixture), data, error)
+    call require(error == '', 'read mixed mesh: ' // error)
+    call require(all(data%node_ids == &
+        [30_int64, 10_int64, 90_int64, 40_int64]), &
+        'preserve noncontiguous node tags')
+    call require(all(data%cell_ids == [7_int64, 11_int64]), &
+        'preserve cell tags')
+    call require(all(data%cell_types == [cell_triangle, cell_tetrahedron]), &
+        'mixed 2D and 3D cell types')
+    call require(all(data%offsets == [1, 4, 8]), 'cell offsets')
+    call require(all(data%connectivity == [1, 2, 3, 1, 2, 3, 4]), &
+        'map node tags to indices')
+    call require(data%coordinates(3,4) == 1.0d0, 'node coordinates')
+
+    fields(1)%name = 'a&"<,b'
+    fields(1)%values = [1.0d0, 2.0d0, 3.0d0, 4.0d0]
+    allocate(vtu_writer :: writer)
+    call writer%write('mesh-test.vtu', data, error, fields)
+    call require(error == '', 'write VTU: ' // error)
+    open(newunit=unit, file='mesh-test.vtu', status='old', iostat=ios)
+    call require(ios == 0, 'open VTU output')
+    found = .false.
+    values_seen = 0
+    do
+        read(unit, '(a)', iostat=ios) line
+        if (ios /= 0) exit
+        if (index(line, 'Name="a&amp;&quot;&lt;,b"') /= 0) found = .true.
+        if (trim(adjustl(line)) == '1.0000000000000000E+000') &
+            values_seen = values_seen + 1
+    end do
+    close(unit)
+    call require(found, 'escape VTU field name')
+    call require(values_seen >= 1, 'write VTU numeric data')
+    deallocate(writer)
+
+    allocate(csv_writer :: writer)
+    call writer%write('mesh-test.csv', data, error, fields)
+    call require(error == '', 'write CSV: ' // error)
+    open(newunit=unit, file='mesh-test.csv', status='old', iostat=ios)
+    call require(ios == 0, 'open CSV output')
+    read(unit, '(a)', iostat=ios) line
+    call require(ios == 0 .and. trim(line) == &
+        'node_id,x,y,z,"a&""<,b"', 'quote CSV field name')
+    rows = 0
+    do
+        read(unit, '(a)', iostat=ios) line
+        if (ios /= 0) exit
+        rows = rows + 1
+        if (rows == 1) then
+            read(line, *, iostat=ios) node_id, x, y, z, value
+            call require(ios == 0, 'parse CSV numeric row')
+            call require(node_id == 30 .and. x == 0.0d0 .and. y == 0.0d0 &
+                .and. z == 0.0d0 .and. value == 1.0d0, &
+                'CSV node coordinates and field value')
+        end if
+    end do
+    close(unit)
+    call require(rows == 4, 'CSV node row count')
+
+    fields(1)%values = [1.0d0]
+    call writer%write('invalid.csv', data, error, fields)
+    call require(len(error) > 0, 'reject wrong field length')
+    invalid = data
+    invalid%connectivity(1) = 5
+    call writer%write('invalid.csv', invalid, error)
+    call require(len(error) > 0, 'reject out-of-range connectivity')
+
+    call write_bad_mesh('bad-node.msh', 2, 999)
+    call reader%read('bad-node.msh', invalid, error)
+    call require(len(error) > 0, 'reject unknown node tag')
+    call require(.not. allocated(invalid%coordinates), &
+        'failed reads must not return partial mesh')
+    call write_bad_mesh('bad-type.msh', 99, 1)
+    call reader%read('bad-type.msh', invalid, error)
+    call require(len(error) > 0, 'reject unsupported element type')
+    call reader%read('missing-mesh-file.msh', invalid, error)
+    call require(len(error) > 0, 'report missing input file')
+
+    call write_quadratic_mesh('quadratic.msh')
+    call reader%read('quadratic.msh', invalid, error)
+    call require(error == '', 'read higher-order mesh: ' // error)
+    call require(all(invalid%cell_types == &
+        [cell_triangle6, cell_tetrahedron10, cell_wedge, cell_line3, &
+        cell_quadrilateral8, cell_quadrilateral9]), &
+        'higher-order and wedge cell types')
+    call require(all(invalid%offsets == [1, 7, 17, 23, 26, 34, 43]), &
+        'higher-order offsets')
+    call require(all(invalid%connectivity == &
+        [1,2,3,4,5,6, 1,2,3,4,5,6,7,8,10,9, 1,3,2,4,6,5, &
+        1,2,3, 1,2,3,4,5,6,7,8, 1,2,3,4,5,6,7,8,9]), &
+        'higher-order tetrahedron and wedge node ordering')
+    deallocate(writer)
+    allocate(vtu_writer :: writer)
+    call writer%write('quadratic.vtu', invalid, error)
+    call require(error == '', 'write higher-order VTU: ' // error)
+    call expect_vtu_array('connectivity', &
+        [0,1,2,3,4,5, 0,1,2,3,4,5,6,7,9,8, 0,2,1,3,5,4, &
+        0,1,2, 0,1,2,3,4,5,6,7, 0,1,2,3,4,5,6,7,8])
+    call expect_vtu_array('offsets', [6, 16, 22, 25, 33, 42])
+    call expect_vtu_array('types', [22, 24, 13, 21, 23, 28])
+contains
+    subroutine require(condition, message)
+        logical, intent(in) :: condition
+        character(*), intent(in) :: message
+        if (.not. condition) then
+            write(*, '(a)') 'FAIL: ' // message
+            error stop 1
+        end if
+    end subroutine
+
+    subroutine write_bad_mesh(filename, kind, node)
+        character(*), intent(in) :: filename
+        integer, intent(in) :: kind
+        integer, intent(in) :: node
+        integer :: u
+        open(newunit=u, file=filename, status='replace', action='write')
+        write(u, '(a)') '$MeshFormat', '4.1 0 8', '$EndMeshFormat', &
+            '$Nodes', '1 1 1 1', '0 1 0 1', '1', '0 0 0', '$EndNodes', &
+            '$Elements', '1 1 1 1'
+        write(u, '(a,i0,a)') '2 1 ', kind, ' 1'
+        write(u, '(a,i0,a)') '1 ', node, ' 1 1'
+        write(u, '(a)') '$EndElements'
+        close(u)
+    end subroutine
+
+    subroutine write_quadratic_mesh(filename)
+        character(*), intent(in) :: filename
+        integer :: u, i
+        open(newunit=u, file=filename, status='replace', action='write')
+        write(u, '(a)') '$MeshFormat', '4.1 0 8', '$EndMeshFormat', &
+            '$Nodes', '1 10 1 10', '3 1 0 10'
+        do i = 1, 10
+            write(u, '(i0)') i
+        end do
+        do i = 1, 10
+            write(u, '(i0,a)') i, ' 0 0'
+        end do
+        write(u, '(a)') '$EndNodes', '$Elements', '6 6 1 6', &
+            '2 1 9 1', '1 1 2 3 4 5 6', &
+            '3 1 11 1', '2 1 2 3 4 5 6 7 8 9 10', &
+            '3 1 6 1', '3 1 2 3 4 5 6', &
+            '1 1 8 1', '4 1 2 3', &
+            '2 1 16 1', '5 1 2 3 4 5 6 7 8', &
+            '2 1 10 1', '6 1 2 3 4 5 6 7 8 9', '$EndElements'
+        close(u)
+    end subroutine
+
+    subroutine expect_vtu_array(name, expected)
+        character(*), intent(in) :: name
+        integer, intent(in) :: expected(:)
+        character(1024) :: text
+        integer :: u, stat, i, actual
+        logical :: located
+        open(newunit=u, file='quadratic.vtu', status='old')
+        located = .false.
+        do
+            read(u, '(a)', iostat=stat) text
+            if (stat /= 0) exit
+            if (index(text, 'Name="' // name // '"') > 0) then
+                located = .true.
+                exit
+            end if
+        end do
+        call require(located, 'locate VTU ' // name)
+        do i = 1, size(expected)
+            read(u, *, iostat=stat) actual
+            call require(stat == 0, 'read VTU ' // name)
+            call require(actual == expected(i), 'VTU ' // name // ' value')
+        end do
+        read(u, '(a)', iostat=stat) text
+        call require(stat == 0, 'read VTU array end')
+        call require(trim(text) == '</DataArray>', 'VTU array length')
+        close(u)
+    end subroutine
+end program
