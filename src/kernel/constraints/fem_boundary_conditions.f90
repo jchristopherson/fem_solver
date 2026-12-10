@@ -32,7 +32,7 @@ module fem_boundary_conditions
             !! Nonempty name of the field to which the condition applies.
         integer :: component = 1
             !! One-based component within the field; scalar fields use one.
-        integer(int64), allocatable :: target_ids(:)
+        integer(int64), allocatable, dimension(:) :: target_ids
             !! Nonempty set of mesh IDs. Dirichlet conditions use
             !! node IDs; Neumann and Robin conditions use boundary-cell IDs.
     contains
@@ -40,7 +40,7 @@ module fem_boundary_conditions
     end type
 
     type, extends(boundary_condition) :: dirichlet_condition
-        !! Prescribe the field component as u = value on the target nodes.
+        !! Prescribe the field component as \(u = u_D\) on the target nodes.
         class(boundary_value), allocatable :: value
             !! Prescribed field value.
     contains
@@ -48,7 +48,8 @@ module fem_boundary_conditions
     end type
 
     type, extends(boundary_condition) :: neumann_condition
-        !! Prescribe the physics-defined outward natural quantity q on cells.
+        !! Prescribe the physics-defined outward natural quantity \(q\)
+        !! on boundary cells.
         class(boundary_value), allocatable :: flux
             !! Prescribed scalar component of the natural boundary quantity.
     contains
@@ -56,7 +57,7 @@ module fem_boundary_conditions
     end type
 
     type, extends(boundary_condition) :: robin_condition
-        !! Describe a * u + b * q = g on boundary cells. Here q is the
+        !! Describe \(a u + b q = g\) on boundary cells. Here \(q\) is the
         !! physics-defined outward natural quantity for the field component.
         class(boundary_value), allocatable :: a
             !! Coefficient of the field value.

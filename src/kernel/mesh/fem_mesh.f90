@@ -38,17 +38,17 @@ module fem_mesh
         !! at one and end at size(connectivity) + 1. Cell types use the
         !! cell_* constants defined by this module. Connectivity within each
         !! cell follows the VTK node ordering convention.
-        real(real64), allocatable :: coordinates(:,:)
+        real(real64), allocatable, dimension(:,:) :: coordinates
             !! Three coordinate components by number of nodes.
-        integer(int64), allocatable :: node_ids(:)
+        integer(int64), allocatable, dimension(:) :: node_ids
             !! Original node identifiers, in coordinate order.
-        integer(int64), allocatable :: cell_ids(:)
+        integer(int64), allocatable, dimension(:) :: cell_ids
             !! Original cell identifiers, in cell order.
-        integer, allocatable :: cell_types(:)
+        integer, allocatable, dimension(:) :: cell_types
             !! Kernel topology identifier for each cell.
-        integer, allocatable :: offsets(:)
+        integer, allocatable, dimension(:) :: offsets
             !! One-based start for each cell and the final end position.
-        integer, allocatable :: connectivity(:)
+        integer, allocatable, dimension(:) :: connectivity
             !! Concatenated one-based indices into the node arrays.
     contains
         procedure :: validate => validate_mesh
@@ -58,7 +58,7 @@ module fem_mesh
         !! A scalar value per mesh node.
         character(:), allocatable :: name
             !! Nonempty field name.
-        real(real64), allocatable :: values(:)
+        real(real64), allocatable, dimension(:) :: values
             !! Scalar values in mesh node order.
     end type
 

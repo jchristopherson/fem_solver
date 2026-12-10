@@ -32,8 +32,10 @@ contains
         integer, intent(in) :: kind
         class(reference_element), allocatable :: element
         type(quadrature_rule) :: rule
-        real(real64), allocatable :: nodes(:,:), values(:), gradients(:,:)
-        real(real64), allocatable :: plus(:), minus(:), position(:), jac(:,:)
+        real(real64), allocatable, dimension(:,:) :: nodes, gradients
+        real(real64), allocatable, dimension(:) :: values
+        real(real64), allocatable, dimension(:) :: plus, minus, position
+        real(real64), allocatable, dimension(:,:) :: jac
         real(real64) :: step, interpolated
         character(:), allocatable :: error
         integer :: i, j, dim, n
@@ -164,7 +166,7 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     real(real64) function quadratic_polynomial(position) result(value)
-        real(real64), intent(in) :: position(:)
+        real(real64), intent(in), dimension(:) :: position
         value = position(1)**2 + 2d0*position(1)*position(2) + &
             3d0*position(2)**2
         if (size(position) == 3) value = value + position(3)**2 + &
@@ -251,7 +253,8 @@ contains
     subroutine test_errors()
         class(reference_element), allocatable :: element
         type(quadrature_rule) :: rule
-        real(real64), allocatable :: values(:), gradients(:,:)
+        real(real64), allocatable, dimension(:) :: values
+        real(real64), allocatable, dimension(:,:) :: gradients
         real(real64) :: nan
         character(:), allocatable :: error
         call create_element(cell_line, element, error)

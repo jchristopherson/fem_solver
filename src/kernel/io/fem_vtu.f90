@@ -29,7 +29,7 @@ contains
             !! Mesh to export.
         character(:), allocatable, intent(out) :: error
             !! Empty on success; otherwise describes the failure.
-        type(nodal_field), optional, intent(in) :: fields(:)
+        type(nodal_field), optional, intent(in), dimension(:) :: fields
             !! Scalar nodal fields; names cannot contain control characters.
         integer :: unit, ios, close_ios, i, j
         character(512) :: iomsg, close_msg

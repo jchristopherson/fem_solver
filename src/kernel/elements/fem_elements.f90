@@ -48,7 +48,7 @@ module fem_elements
             import :: reference_element, real64
             class(reference_element), intent(in) :: this
                 !! Reference element implementation.
-            real(real64), allocatable, intent(out) :: nodes(:,:)
+            real(real64), allocatable, intent(out), dimension(:,:) :: nodes
                 !! Coordinates with shape (dimension, node count).
         end subroutine
         subroutine element_evaluate(this, position, values, error, gradients)
@@ -57,13 +57,14 @@ module fem_elements
             import :: reference_element, real64
             class(reference_element), intent(in) :: this
                 !! Reference element implementation.
-            real(real64), intent(in) :: position(:)
+            real(real64), intent(in), dimension(:) :: position
                 !! Reference position, of length dimension.
-            real(real64), allocatable, intent(out) :: values(:)
+            real(real64), allocatable, intent(out), dimension(:) :: values
                 !! Shape values, in mesh connectivity order.
             character(:), allocatable, intent(out) :: error
                 !! Empty on success, otherwise a description of the failure.
-            real(real64), allocatable, optional, intent(out) :: gradients(:,:)
+            real(real64), allocatable, optional, intent(out), &
+                dimension(:,:) :: gradients
                 !! Reference gradients, shape (node count, dimension).
         end subroutine
     end interface
@@ -111,7 +112,7 @@ contains
     subroutine standard_nodes(this, nodes)
         !! Return reference coordinates with shape (dimension, node count).
         class(standard_element), intent(in) :: this
-        real(real64), allocatable, intent(out) :: nodes(:,:)
+        real(real64), allocatable, intent(out), dimension(:,:) :: nodes
         integer :: dim, n
         dim = this%dimension()
         n = this%node_count()
@@ -160,16 +161,17 @@ contains
         !! points with pyramid coordinate z=1, evaluation is undefined.
         class(standard_element), intent(in) :: this
             !! Standard reference element.
-        real(real64), intent(in) :: position(:)
+        real(real64), intent(in), dimension(:) :: position
             !! Reference coordinates, with size equal to the element dimension.
-        real(real64), allocatable, intent(out) :: values(:)
+        real(real64), allocatable, intent(out), dimension(:) :: values
             !! Shape values in mesh node order; unallocated on failure.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a description of the failure.
-        real(real64), allocatable, optional, intent(out) :: gradients(:,:)
+        real(real64), allocatable, optional, intent(out), &
+            dimension(:,:) :: gradients
             !! Reference derivatives, shape (node count, dimension).
         type(dual) :: x(3)
-        type(dual), allocatable :: result(:)
+        type(dual), allocatable, dimension(:) :: result
         integer :: dim, n, i, j
 
         error = ''
@@ -230,7 +232,7 @@ contains
         !! A single dual-number implementation supplies values and derivatives.
         integer, intent(in) :: kind
         type(dual), intent(in) :: x(3)
-        type(dual), intent(out) :: n(:)
+        type(dual), intent(out), dimension(:) :: n
         type(dual) :: l(4), r, s, t, a(3), b(3)
         integer :: i
         integer, parameter :: hx(8) = [-1,1,1,-1,-1,1,1,-1]

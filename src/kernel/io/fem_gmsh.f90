@@ -37,7 +37,7 @@ contains
         integer :: unit, ios, file_type, data_size, blocks, total, b, count
         integer :: dim, entity, parametric, i, j, k, cell, kind, nn, pos
         integer :: nused, eused, nconn, table_size, slot
-        integer, allocatable :: table(:), element_table(:), work(:)
+        integer, allocatable, dimension(:) :: table, element_table, work
         integer(int64) :: low, high, tag, node_tags(10)
         real(real64) :: version
         logical :: have_nodes, have_cells

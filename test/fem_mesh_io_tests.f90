@@ -168,7 +168,7 @@ contains
 
     subroutine expect_vtu_array(name, expected)
         character(*), intent(in) :: name
-        integer, intent(in) :: expected(:)
+        integer, intent(in), dimension(:) :: expected
         character(1024) :: text
         integer :: u, stat, i, actual
         logical :: located

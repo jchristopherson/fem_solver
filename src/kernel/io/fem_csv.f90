@@ -25,7 +25,7 @@ contains
             !! Mesh whose nodes are exported.
         character(:), allocatable, intent(out) :: error
             !! Empty on success; otherwise describes the failure.
-        type(nodal_field), optional, intent(in) :: fields(:)
+        type(nodal_field), optional, intent(in), dimension(:) :: fields
             !! Scalar nodal fields, one column per field.
         integer :: unit, ios, close_ios, i, j
         character(512) :: iomsg, close_msg

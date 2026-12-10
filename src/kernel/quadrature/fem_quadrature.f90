@@ -14,9 +14,9 @@ module fem_quadrature
 
     type :: quadrature_rule
         !! Reference points are columns; each has the corresponding weight.
-        real(real64), allocatable :: points(:,:)
+        real(real64), allocatable, dimension(:,:) :: points
             !! Array with shape (reference dimension, number of points).
-        real(real64), allocatable :: weights(:)
+        real(real64), allocatable, dimension(:) :: weights
             !! Reference-domain weights, including transformation Jacobians.
     end type
 contains
@@ -36,7 +36,7 @@ contains
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a description of the failure.
         type(quadrature_rule) :: tmp
-        real(real64), allocatable :: x(:), w(:)
+        real(real64), allocatable, dimension(:) :: x, w
         real(real64) :: u, v, z, wu, wv, wz
         integer :: n, dim, count, i, j, k, p
 
@@ -126,8 +126,8 @@ contains
     subroutine gauss_legendre(n, x, w, error)
         !! Find the roots of the Legendre polynomial using Newton iteration.
         integer, intent(in) :: n
-        real(real64), intent(out) :: x(:)
-        real(real64), intent(out) :: w(:)
+        real(real64), intent(out), dimension(:) :: x
+        real(real64), intent(out), dimension(:) :: w
         character(:), allocatable, intent(out) :: error
         real(real64) :: root, previous, p0, p1, p2, derivative
         integer :: i, j, iter

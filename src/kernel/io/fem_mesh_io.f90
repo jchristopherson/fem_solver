@@ -45,7 +45,7 @@ module fem_mesh_io
                 !! Mesh to export.
             character(:), allocatable, intent(out) :: error
                 !! Empty on success; otherwise describes the failure.
-            type(nodal_field), optional, intent(in) :: fields(:)
+            type(nodal_field), optional, intent(in), dimension(:) :: fields
                 !! Scalar nodal fields in mesh node order.
         end subroutine
     end interface
@@ -57,7 +57,7 @@ contains
             !! Mesh to validate.
         character(:), allocatable, intent(out) :: error
             !! Empty on success; otherwise describes the failure.
-        type(nodal_field), optional, intent(in) :: fields(:)
+        type(nodal_field), optional, intent(in), dimension(:) :: fields
             !! Fields must have unique nonempty names and one value per node.
         integer :: i, j
 

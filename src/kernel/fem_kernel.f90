@@ -13,4 +13,5 @@ module fem_kernel
         neumann_condition, robin_condition
     use fem_elements, only : reference_element, create_element
     use fem_quadrature, only : quadrature_rule, create_quadrature
+    use fem_assembly, only : nodal_dof_map, assembly_target, csr_assembler
 end module
