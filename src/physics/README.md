@@ -171,10 +171,53 @@ The source and boundary data are state-independent and use the same
 interfaces and quadrature rules as field-based assembly. The residual
 includes Neumann and Robin contributions and retains constrained-node
 reactions; no essential constraints are applied. The tangent contains the
-$dk/du$ contribution and is generally nonsymmetric. Extend the kernel's
-`nonlinear_problem` to call this assembly routine when using `newton_solver`.
-History-dependent materials and nonlinear tensor conductivity are not yet
-supported.
+$dk/du$ contribution and is generally nonsymmetric.
+
+`nonlinear_diffusion_problem` adapts these routines to the kernel
+`newton_solver`. Set its `model`, `field_name`, and allocatable `conductivity`
+and `source` components; optionally set `neumann`, `robin`,
+`boundary_degree`, `volume_degree`, and `time`. The problem owns its data.
+Supply a kernel `constraint_manager` for essential constraints and a linear
+solver suitable for a nonsymmetric tangent. Newton's line search evaluates
+trials through `assemble_nonlinear_diffusion_residual`, which does not build
+a global tangent. A nonpositive trial conductivity is retryable when both
+the conductivity and its derivative are finite; errors returned by a
+material callback are fatal. The residual-only routine
+is also available directly, with an optional `retry` output. Material
+evaluators must not commit state during trial evaluations. History-dependent
+materials and nonlinear tensor conductivity are not yet supported.
+
+### Fluxes and conservation
+
+`report_diffusion` evaluates physical volume fluxes and weak-form boundary
+balances for an existing nodal state. Supply exactly one of `conductivity`,
+`tensor`, `tensor_3d`, or `nonlinear`, along with the same source, natural
+conditions, time, and quadrature degrees used for assembly. The scalar and
+tensor arguments use the field-based data types described above. Supply
+`fixed_dofs` as unique one-based mesh/node DOF positions, not external IDs;
+pass an empty array for a pure-Neumann problem. Include all fixed DOFs for
+a meaningful complete balance.
+
+The returned `diffusion_report` contains `cell_ids`, `positions(3,:)`,
+physical `weights`, and `fluxes(3,:)` at volume quadrature points. The flux
+is $-K\nabla u$; for a planar problem its z component is zero. Integrals
+over selected cells can be computed from the cell IDs and weights.
+`boundary_ids` and `boundary_fluxes` give one integrated **outward physical
+flux** per explicitly targeted natural boundary cell. Neumann fluxes use
+the prescribed data; Robin fluxes use $-(g-au)/b$ evaluated with the supplied
+state. Unspecified natural boundaries have zero flux and are omitted.
+
+`reaction_node_ids` and `reactions` give the negative unconstrained residual
+at each requested fixed DOF, interpreted as an outward physical flux
+reaction. These are nodal weak reactions, not pointwise boundary fluxes.
+Sum reactions by node ID to report a Dirichlet region; shared corner nodes
+must be assigned consistently and counted only once. `source` is the
+integrated volume source, and `balance` is source minus natural outward
+flux minus reaction outward flux. A converged constrained solution should
+have a small balance relative to the problem scale. The global balance
+alone does not establish local flux accuracy or solver convergence.
+Evaluator and target errors follow assembly rules; on failure the report's
+allocatable arrays are unallocated.
 
 For an unconstrained **pure-Neumann** system, call
 `solve_diffusion_neumann` with the original matrix and RHS and a kernel
@@ -201,6 +244,10 @@ path (default `steady_diffusion.vtu`).
 The [piecewise diffusion example](../../examples/piecewise_diffusion.f90)
 uses the field-based entry point with two per-cell materials and a constant
 source, checks the exact interface solution, and writes a VTU file.
+
+The [nonlinear diffusion example](../../examples/nonlinear_diffusion.f90)
+defines $k(u)=2+u$, solves a manufactured problem with Newton and line search,
+and writes a VTU file. Its optional argument selects the output path.
 
 The [Neumann tensor example](../../examples/neumann_tensor_diffusion.f90)
 demonstrates anisotropic conductivity, compatible natural boundary fluxes,

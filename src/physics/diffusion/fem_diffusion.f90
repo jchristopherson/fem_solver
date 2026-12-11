@@ -1,10 +1,10 @@
 ! Copyright (c) 2026 Jason Christopherson
 ! SPDX-License-Identifier: MIT
 module fem_diffusion
-    !! Steady scalar diffusion on planar isoparametric cells.
+    !! Steady scalar diffusion on planar and spatial isoparametric cells.
     use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-    use linalg_sparse, only : csr_matrix
+    use linalg_sparse, only : csr_matrix, matmul
     use fem_mesh, only : mesh, cell_point, cell_line, cell_line3, &
         cell_triangle, cell_triangle6, cell_quadrilateral, &
         cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron, &
@@ -32,7 +32,36 @@ module fem_diffusion
     public :: cell_tensor_diffusion_data_3d
     public :: nonlinear_diffusion_data
     public :: assemble_nonlinear_diffusion
+    public :: assemble_nonlinear_diffusion_residual
     public :: assemble_diffusion_capacity
+    public :: diffusion_report
+    public :: report_diffusion
+
+    type :: diffusion_report
+        !! Steady volume flux samples and weak-form conservation quantities.
+        integer, private :: boundary_count = 0
+            !! Number of natural boundary entries populated during assembly.
+        integer(int64), allocatable :: cell_ids(:)
+            !! Volume cell ID for each quadrature point.
+        real(real64), allocatable :: positions(:,:)
+            !! Physical quadrature positions, shape (3,number of points).
+        real(real64), allocatable :: fluxes(:,:)
+            !! Physical flux -K grad(u), shape (3,number of points).
+        real(real64), allocatable :: weights(:)
+            !! Physical quadrature weights.
+        integer(int64), allocatable :: boundary_ids(:)
+            !! Targeted natural boundary cell IDs.
+        real(real64), allocatable :: boundary_fluxes(:)
+            !! Integrated outward physical flux for each boundary ID.
+        integer(int64), allocatable :: reaction_node_ids(:)
+            !! External node IDs corresponding to the requested fixed DOFs.
+        real(real64), allocatable :: reactions(:)
+            !! Outward physical flux reactions at those fixed DOFs.
+        real(real64) :: source = 0d0
+            !! Integrated volumetric source.
+        real(real64) :: balance = 0d0
+            !! Source minus natural and reaction outward physical fluxes.
+    end type
 
     type, abstract :: scalar_diffusion_data
         !! Extend to supply conductivity or source data at a quadrature point.
@@ -543,6 +572,154 @@ contains
             volume_degree,.false.,nonlinear=conductivity,state=state)
     end subroutine
 ! ------------------------------------------------------------------------------
+    subroutine report_diffusion(model, source, state, field_name, time, &
+        fixed_dofs, report, error, conductivity, tensor, tensor_3d, nonlinear, &
+        neumann, robin, boundary_degree, volume_degree)
+        !! Evaluate physical volume flux samples and weak-form conservation.
+        !! Supply exactly one conductivity model. Natural boundary totals use
+        !! the prescribed Neumann or Robin data, not gradient-derived fluxes.
+        !! Fixed DOF reactions come from the original unconstrained residual.
+        !! The report is empty on failure and does not enforce constraints.
+        type(mesh), intent(in) :: model
+            !! Supported diffusion mesh.
+        class(scalar_diffusion_data), intent(in) :: source
+            !! Finite state-independent source data.
+        real(real64), intent(in), dimension(:) :: state
+            !! Finite solution in mesh node order.
+        character(*), intent(in) :: field_name
+            !! Name matched to natural boundary descriptions.
+        real(real64), intent(in) :: time
+            !! Finite data evaluation time.
+        integer, intent(in), dimension(:) :: fixed_dofs
+            !! Unique one-based prescribed DOFs for reaction reporting.
+        type(diffusion_report), intent(out) :: report
+            !! Samples and balance on success, empty on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        class(scalar_diffusion_data), optional, intent(in) :: conductivity
+            !! Scalar conductivity.
+        class(tensor_diffusion_data), optional, intent(in) :: tensor
+            !! Planar tensor conductivity.
+        class(tensor_diffusion_data_3d), optional, intent(in) :: tensor_3d
+            !! Spatial tensor conductivity.
+        class(nonlinear_diffusion_data), optional, intent(in) :: nonlinear
+            !! State-dependent scalar conductivity.
+        type(neumann_condition), optional, intent(in), dimension(:) :: neumann
+            !! Applied natural flux descriptions.
+        type(robin_condition), optional, intent(in), dimension(:) :: robin
+            !! Applied Robin descriptions.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        type(diffusion_report) :: temporary
+        type(constant_diffusion_data) :: unused_scalar
+        type(csr_matrix) :: matrix
+        real(real64), allocatable :: rhs(:), residual(:)
+        logical, allocatable :: seen(:)
+        integer :: i, n, nb
+
+        error = ''
+        if (count([present(conductivity),present(tensor), &
+            present(tensor_3d),present(nonlinear)]) /= 1) then
+            error = 'Supply exactly one diffusion conductivity model'
+            return
+        end if
+        call model%validate(error)
+        if (len(error) /= 0) return
+        n = size(model%node_ids)
+        if (size(state) /= n .or. .not. all(ieee_is_finite(state))) then
+            error = 'Report state must contain one finite value per node'
+            return
+        end if
+        allocate(seen(n))
+        seen = .false.
+        do i = 1, size(fixed_dofs)
+            if (fixed_dofs(i) < 1 .or. fixed_dofs(i) > n) then
+                error = 'Reaction DOF is outside the mesh'
+                return
+            end if
+            if (seen(fixed_dofs(i))) then
+                error = 'Reaction DOFs must be unique'
+                return
+            end if
+            seen(fixed_dofs(i)) = .true.
+        end do
+        if (present(conductivity)) then
+            call assemble_diffusion_core(model,conductivity,source,field_name, &
+                time,matrix,rhs,error,neumann,robin,boundary_degree, &
+                volume_degree,.false.,state=state,postprocess=temporary)
+        else
+            call assemble_diffusion_core(model,unused_scalar,source, &
+                field_name,time,matrix,rhs,error,neumann,robin, &
+                boundary_degree,volume_degree,.false.,tensor,tensor_3d, &
+                nonlinear,state,residual_only=present(nonlinear), &
+                postprocess=temporary)
+        end if
+        if (len(error) /= 0) return
+        if (present(nonlinear)) then
+            residual = rhs
+        else
+            residual = matmul(matrix,state)-rhs
+        end if
+        if (.not. all(ieee_is_finite(residual))) then
+            error = 'Diffusion report residual is nonfinite'
+            return
+        end if
+        temporary%reaction_node_ids = model%node_ids(fixed_dofs)
+        temporary%reactions = -residual(fixed_dofs)
+        nb = temporary%boundary_count
+        temporary%boundary_ids = temporary%boundary_ids(:nb)
+        temporary%boundary_fluxes = temporary%boundary_fluxes(:nb)
+        temporary%balance = temporary%source-sum(temporary%boundary_fluxes) &
+            -sum(temporary%reactions)
+        if (.not. ieee_is_finite(temporary%balance)) then
+            error = 'Diffusion report balance is nonfinite'
+            return
+        end if
+        report = temporary
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine assemble_nonlinear_diffusion_residual(model, conductivity, &
+        source, state, field_name, time, residual, error, neumann, robin, &
+        boundary_degree, volume_degree, retry)
+        !! Assemble only the nonlinear residual, without a global tangent.
+        !! Other arguments and failure behavior match nonlinear assembly.
+        type(mesh), intent(in) :: model
+            !! Supported planar or spatial mesh.
+        class(nonlinear_diffusion_data), intent(in) :: conductivity
+            !! Memoryless scalar conductivity.
+        class(scalar_diffusion_data), intent(in) :: source
+            !! State-independent source.
+        real(real64), intent(in), dimension(:) :: state
+            !! Finite nodal trial values.
+        character(*), intent(in) :: field_name
+            !! Scalar field name.
+        real(real64), intent(in) :: time
+            !! Finite evaluation time.
+        real(real64), allocatable, intent(out), dimension(:) :: residual
+            !! Full residual, unallocated on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(neumann_condition), optional, intent(in), dimension(:) :: neumann
+            !! Applied natural flux descriptions.
+        type(robin_condition), optional, intent(in), dimension(:) :: robin
+            !! Robin boundary descriptions.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        logical, optional, intent(out) :: retry
+            !! True for a finite nonpositive trial conductivity.
+        type(constant_diffusion_data) :: unused_scalar
+        type(csr_matrix) :: unused_matrix
+
+        call assemble_diffusion_core(model,unused_scalar,source,field_name, &
+            time,unused_matrix,residual,error,neumann,robin,boundary_degree, &
+            volume_degree,.false.,nonlinear=conductivity,state=state, &
+            residual_only=.true.,retry=retry)
+    end subroutine
+! ------------------------------------------------------------------------------
     subroutine assemble_diffusion_capacity(model, capacity, time, matrix, &
         error, volume_degree)
         !! Assemble the consistent capacity matrix integral(c*N_i*N_j).
@@ -572,7 +749,7 @@ contains
     subroutine assemble_diffusion_core(model, conductivity, source, &
         field_name, time, matrix, rhs, error, neumann, robin, &
         boundary_degree, volume_degree, constant_input, tensor, tensor_3d, &
-        nonlinear, state, capacity)
+        nonlinear, state, capacity, residual_only, retry, postprocess)
         !! Assemble shared volume and natural-boundary contributions.
         type(mesh), intent(in) :: model
             !! Valid planar or spatial mesh and lower-dimensional cells.
@@ -610,6 +787,12 @@ contains
             !! Nodal trial state, present with NONLINEAR.
         class(scalar_diffusion_data), optional, intent(in) :: capacity
             !! When present, assemble a consistent capacity matrix instead.
+        logical, optional, intent(in) :: residual_only
+            !! Assemble only the nonlinear residual when true.
+        logical, optional, intent(out) :: retry
+            !! True when a finite trial conductivity is nonpositive.
+        type(diffusion_report), optional, intent(out) :: postprocess
+            !! Optional quadrature fluxes and integrated natural data.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         class(reference_element), allocatable :: element, line
@@ -620,6 +803,8 @@ contains
         real(real64), allocatable, dimension(:,:,:) :: volume_derivatives
         real(real64), allocatable, dimension(:,:) :: local_matrix
         real(real64), allocatable, dimension(:) :: local_rhs
+        real(real64), allocatable, dimension(:) :: assembled_rhs
+        type(diffusion_report) :: post
         integer, allocatable, dimension(:) :: dofs, id_table
         integer, allocatable, dimension(:) :: edge_a, edge_b, edge_count
         integer, allocatable, dimension(:) :: edge_owner, edge_cell, edge_mid
@@ -636,6 +821,8 @@ contains
         real(real64) :: tensor_scale, offdiag
         integer :: i, j, p, k, cell, first, nodes(20), nvolume, nt, edge_size
         integer :: table_size, slot, a, b, degree, vdegree, owner, stat, nn
+        integer :: sample_count, sample_index
+        integer(int64) :: total_samples
         integer :: corners, mid, kind, current_kind, face_size, face_nodes(8)
         integer :: face_key(4), face_edge(3,4), nface, nface_nodes, nf, cface
         integer, parameter :: tetra_faces(6,4) = reshape([ &
@@ -645,14 +832,17 @@ contains
             1,2,3,4,9,10,11,12, 5,6,7,8,13,14,15,16, &
             1,2,6,5,9,18,13,17, 2,3,7,6,10,19,14,18, &
             3,4,8,7,11,20,15,19, 4,1,5,8,12,17,16,20], [8,6])
-        logical :: higher_order, has_quadrilateral, spatial
+        logical :: higher_order, has_quadrilateral, spatial, vector_only
         character(512) :: message
         character(32) :: cell_text
         character(:), allocatable :: data_error
 
+        vector_only = .false.
+        if (present(residual_only)) vector_only = residual_only
+        if (present(retry)) retry = .false.
         call model%validate(error)
         if (len(error) /= 0) return
-        if (present(nonlinear)) then
+        if (present(nonlinear) .or. present(postprocess)) then
             if (.not. present(state)) then
                 error = 'Nonlinear diffusion requires a trial state'
                 return
@@ -763,6 +953,40 @@ contains
         if (nvolume == 0 .or. size(model%node_ids) == 0) then
             error = 'Diffusion mesh must contain planar cells and nodes'
             return
+        end if
+        if (present(postprocess)) then
+            total_samples = 0_int64
+            current_kind = 0
+            do cell = 1, nt
+                kind = model%cell_types(cell)
+                if (kind == cell_point .or. kind == cell_line .or. &
+                    kind == cell_line3) cycle
+                if (spatial .and. (kind == cell_triangle .or. &
+                    kind == cell_triangle6 .or. kind == cell_quadrilateral &
+                    .or. kind == cell_quadrilateral8)) cycle
+                if (kind /= current_kind) then
+                    call create_quadrature(kind,vdegree,volume_rule,error)
+                    if (len(error) /= 0) return
+                    current_kind = kind
+                end if
+                total_samples = total_samples+size(volume_rule%weights)
+                if (total_samples > huge(sample_count)) then
+                    error = 'Diffusion report exceeds supported sample count'
+                    return
+                end if
+            end do
+            sample_count = int(total_samples)
+            allocate(post%cell_ids(sample_count),post%weights(sample_count), &
+                post%positions(3,sample_count),post%fluxes(3,sample_count), &
+                post%boundary_ids(nt),post%boundary_fluxes(nt), &
+                stat=stat,errmsg=message)
+            if (stat /= 0) then
+                error = 'Cannot allocate diffusion report: '//trim(message)
+                return
+            end if
+            post%boundary_ids = 0_int64
+            post%boundary_fluxes = 0d0
+            sample_index = 0
         end if
         if (nvolume > (huge(nvolume)-1)/12 .or. nt > (huge(nt)-1)/2) then
             error = 'Diffusion mesh exceeds lookup capacity'
@@ -897,8 +1121,13 @@ contains
         end if
         call map%initialize(model, 1, error)
         if (len(error) /= 0) return
-        call assembler%initialize(map%size(), error)
-        if (len(error) /= 0) return
+        if (vector_only) then
+            allocate(assembled_rhs(map%size()))
+            assembled_rhs = 0d0
+        else
+            call assembler%initialize(map%size(), error)
+            if (len(error) /= 0) return
+        end if
         current_kind = 0
         do cell = 1, nt
             kind = model%cell_types(cell)
@@ -976,7 +1205,8 @@ contains
                     cycle
                 end if
                 ! Scale before dot products to avoid squaring huge gradients.
-                scaled_gradients = sqrt(weight)*physical_grad
+                if (.not. vector_only) &
+                    scaled_gradients = sqrt(weight)*physical_grad
                 if (.not. constant_input) then
                     position = matmul(model%coordinates(:,dofs), &
                         volume_values(:,p))
@@ -1013,6 +1243,11 @@ contains
                         if (.not. ieee_is_finite(conductivity_value) .or. &
                             conductivity_value <= 0d0 .or. &
                             .not. ieee_is_finite(derivative)) then
+                            if (present(retry)) then
+                                if (ieee_is_finite(conductivity_value) .and. &
+                                    ieee_is_finite(derivative)) &
+                                    retry = conductivity_value <= 0d0
+                            end if
                             error = 'Invalid nonlinear conductivity on cell ' &
                                 // trim(cell_text)
                             return
@@ -1037,33 +1272,62 @@ contains
                     call evaluate_volume_data(source, 'Source', source_value)
                     if (len(error) /= 0) return
                 end if
+                if (present(postprocess)) then
+                    trial_gradient = 0d0
+                    trial_gradient(:size(physical_grad,2)) = &
+                        matmul(transpose(physical_grad),state(dofs))
+                    sample_index = sample_index+1
+                    post%cell_ids(sample_index) = model%cell_ids(cell)
+                    post%positions(:,sample_index) = position
+                    post%weights(sample_index) = weight
+                    post%fluxes(:,sample_index) = 0d0
+                    if (present(tensor)) then
+                        post%fluxes(:2,sample_index) = &
+                            -matmul(tensor_value,trial_gradient(:2))
+                    else if (present(tensor_3d)) then
+                        post%fluxes(:,sample_index) = &
+                            -matmul(tensor_xyz,trial_gradient)
+                    else
+                        post%fluxes(:,sample_index) = &
+                            -conductivity_value*trial_gradient
+                    end if
+                    post%source = post%source+weight*source_value
+                    if (.not. all(ieee_is_finite( &
+                        post%fluxes(:,sample_index))) .or. &
+                        .not. ieee_is_finite(post%source)) then
+                        error = 'Diffusion report volume data is nonfinite'
+                        return
+                    end if
+                end if
                 local_rhs = local_rhs + source_value* &
                     (weight*volume_values(:,p))
-                do j = 1, nn
-                    do i = 1, nn
-                        if (present(tensor)) then
-                            local_matrix(i,j) = local_matrix(i,j) + &
-                                dot_product(scaled_gradients(i,:), &
-                                matmul(tensor_value,scaled_gradients(j,:)))
-                        else if (present(tensor_3d)) then
-                            local_matrix(i,j) = local_matrix(i,j) + &
-                                dot_product(scaled_gradients(i,:), &
-                                matmul(tensor_xyz,scaled_gradients(j,:)))
-                        else
-                            local_matrix(i,j) = local_matrix(i,j) + &
-                                conductivity_value*dot_product( &
-                                scaled_gradients(i,:),scaled_gradients(j,:))
-                            if (present(nonlinear)) then
-                                gradient_product = dot_product( &
-                                    physical_grad(i,:), &
-                                    trial_gradient(:size(physical_grad,2)))
+                if (.not. vector_only) then
+                    do j = 1, nn
+                        do i = 1, nn
+                            if (present(tensor)) then
                                 local_matrix(i,j) = local_matrix(i,j) + &
-                                    weight*derivative*gradient_product* &
-                                    volume_values(j,p)
+                                    dot_product(scaled_gradients(i,:), &
+                                    matmul(tensor_value,scaled_gradients(j,:)))
+                            else if (present(tensor_3d)) then
+                                local_matrix(i,j) = local_matrix(i,j) + &
+                                    dot_product(scaled_gradients(i,:), &
+                                    matmul(tensor_xyz,scaled_gradients(j,:)))
+                            else
+                                local_matrix(i,j) = local_matrix(i,j) + &
+                                    conductivity_value*dot_product( &
+                                    scaled_gradients(i,:),scaled_gradients(j,:))
+                                if (present(nonlinear)) then
+                                    gradient_product = dot_product( &
+                                        physical_grad(i,:), &
+                                        trial_gradient(:size(physical_grad,2)))
+                                    local_matrix(i,j) = local_matrix(i,j) + &
+                                        weight*derivative*gradient_product* &
+                                        volume_values(j,p)
+                                end if
                             end if
-                        end if
+                        end do
                     end do
-                end do
+                end if
                 if (present(nonlinear)) then
                     do i = 1, nn
                         local_rhs(i) = local_rhs(i) - &
@@ -1078,8 +1342,15 @@ contains
                 error = 'Volume quadrature produced nonfinite contributions'
                 return
             end if
-            call assembler%add(dofs, error, local_matrix, local_rhs)
-            if (len(error) /= 0) return
+            if (vector_only) then
+                do i = 1, nn
+                    assembled_rhs(dofs(i)) = assembled_rhs(dofs(i)) + &
+                        local_rhs(i)
+                end do
+            else
+                call assembler%add(dofs, error, local_matrix, local_rhs)
+                if (len(error) /= 0) return
+            end if
         end do
         current_kind = 0
         owner = 0
@@ -1105,8 +1376,17 @@ contains
                 if (len(error) /= 0) return
             end do
         end if
-        call assembler%finalize(matrix, rhs, error)
+        if (vector_only) then
+            if (.not. all(ieee_is_finite(assembled_rhs))) then
+                error = 'Residual accumulation is nonfinite'
+                return
+            end if
+            call move_alloc(assembled_rhs,rhs)
+        else
+            call assembler%finalize(matrix, rhs, error)
+        end if
         if (len(error) == 0 .and. present(nonlinear)) rhs = -rhs
+        if (len(error) == 0 .and. present(postprocess)) postprocess = post
     contains
 ! ------------------------------------------------------------------------------
         subroutine evaluate_tensor()
@@ -1418,6 +1698,11 @@ contains
                 end if
                 edge_owner(index) = condition_number
                 edge_cell(index) = edge
+                if (present(postprocess)) then
+                    post%boundary_count = post%boundary_count+1
+                    post%boundary_ids(post%boundary_count) = &
+                        model%cell_ids(edge)
+                end if
                 if (kind /= current_kind) then
                     call create_element(kind, line, error)
                     if (len(error) /= 0) return
@@ -1450,6 +1735,17 @@ contains
                     end if
                     call boundary_data(condition,position,flux,coefficient)
                     if (len(error) /= 0) return
+                    if (present(postprocess)) then
+                        post%boundary_fluxes(post%boundary_count) = &
+                            post%boundary_fluxes(post%boundary_count) - &
+                            weight*(flux-coefficient* &
+                            dot_product(shape,state(edge_nodes(:nedge))))
+                        if (.not. ieee_is_finite( &
+                            post%boundary_fluxes(post%boundary_count))) then
+                            error = 'Boundary flux integral is nonfinite'
+                            return
+                        end if
+                    end if
                     do m = 1, nedge
                         edge_rhs(m) = edge_rhs(m) + &
                             (weight*shape(m))*flux
@@ -1463,8 +1759,15 @@ contains
                 if (len(error) /= 0) return
                 if (present(nonlinear)) &
                     edge_rhs = edge_rhs-matmul(edge_matrix,state(dofs))
-                call assembler%add(dofs, error, edge_matrix, edge_rhs)
-                if (len(error) /= 0) return
+                if (vector_only) then
+                    do m = 1, nedge
+                        assembled_rhs(dofs(m)) = assembled_rhs(dofs(m)) + &
+                            edge_rhs(m)
+                    end do
+                else
+                    call assembler%add(dofs, error, edge_matrix, edge_rhs)
+                    if (len(error) /= 0) return
+                end if
             end do
         end subroutine
 ! ------------------------------------------------------------------------------
@@ -1540,6 +1843,11 @@ contains
                 end if
                 face_owner(index) = condition_number
                 face_cell(index) = face
+                if (present(postprocess)) then
+                    post%boundary_count = post%boundary_count+1
+                    post%boundary_ids(post%boundary_count) = &
+                        model%cell_ids(face)
+                end if
                 if (current_kind /= face_kind) then
                     call create_element(face_kind, line, error)
                     if (len(error) /= 0) return
@@ -1592,6 +1900,17 @@ contains
                     end if
                     call boundary_data(condition,position,flux,coefficient)
                     if (len(error) /= 0) return
+                    if (present(postprocess)) then
+                        post%boundary_fluxes(post%boundary_count) = &
+                            post%boundary_fluxes(post%boundary_count) - &
+                            weight*(flux-coefficient* &
+                            dot_product(shape,state(face_nodes(:nface))))
+                        if (.not. ieee_is_finite( &
+                            post%boundary_fluxes(post%boundary_count))) then
+                            error = 'Boundary flux integral is nonfinite'
+                            return
+                        end if
+                    end if
                     do m = 1, nface
                         face_rhs(m) = face_rhs(m)+(weight*shape(m))*flux
                         do n = 1, nface
@@ -1604,8 +1923,15 @@ contains
                 if (len(error) /= 0) return
                 if (present(nonlinear)) &
                     face_rhs = face_rhs-matmul(face_matrix,state(dofs))
-                call assembler%add(dofs, error, face_matrix, face_rhs)
-                if (len(error) /= 0) return
+                if (vector_only) then
+                    do m = 1, nface
+                        assembled_rhs(dofs(m)) = assembled_rhs(dofs(m)) + &
+                            face_rhs(m)
+                    end do
+                else
+                    call assembler%add(dofs, error, face_matrix, face_rhs)
+                    if (len(error) /= 0) return
+                end if
             end do
         end subroutine
     end subroutine

@@ -22,7 +22,8 @@ add_test(NAME fem_mapping COMMAND fem_mapping_tests)
 
 add_executable(fem_diffusion_tests fem_diffusion_tests.f90)
 target_link_libraries(fem_diffusion_tests PRIVATE ${PROJECT_NAME})
-add_test(NAME fem_diffusion COMMAND fem_diffusion_tests)
+add_test(NAME fem_diffusion COMMAND fem_diffusion_tests
+    ${CMAKE_CURRENT_SOURCE_DIR}/data/two_materials.msh)
 
 add_executable(fem_assembly_tests fem_assembly_tests.f90)
 target_link_libraries(fem_assembly_tests PRIVATE ${PROJECT_NAME})
