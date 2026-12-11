@@ -5,8 +5,13 @@ module fem_diffusion_neumann
     use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use linalg_sparse, only : csr_matrix, validate_csr_storage, size
-    use fem_mesh, only : mesh, cell_triangle, cell_line, cell_point
-    use fem_mapping, only : map_gradients_2d
+    use fem_mesh, only : mesh, cell_triangle, cell_triangle6, &
+        cell_quadrilateral, cell_quadrilateral8, cell_quadrilateral9, &
+        cell_line, cell_line3, cell_point, cell_tetrahedron, &
+        cell_tetrahedron10, cell_hexahedron, cell_hexahedron20
+    use fem_mapping, only : map_gradients_2d, map_gradients_3d
+    use fem_elements, only : reference_element, create_element
+    use fem_quadrature, only : quadrature_rule, create_quadrature
     use fem_dirichlet, only : apply_dirichlet_dofs
     use fem_linear_solvers, only : linear_system_solver, iterative_solver_info
     implicit none
@@ -17,15 +22,15 @@ contains
     subroutine solve_diffusion_neumann(model, matrix, rhs, solver, solution, &
         info, error, gauge_node_ids, gauge_values, compatibility_tolerance)
         !! Solve a compatible, unconstrained pure-Neumann system. Each
-        !! connected component has zero area-weighted mean by default. Supply
+        !! connected component has zero integral mean by default. Supply
         !! one node ID and value per component to override this gauge.
         !! Compatibility and the constant nullspace are checked per component.
         !! The assembled matrix and RHS are preserved; the solution is
         !! unallocated on failure. General Robin or prescribed-value systems
         !! must not be passed to this routine.
         type(mesh), intent(in) :: model
-            !! Planar mesh of positively oriented linear triangles, optionally
-            !! with point and line cells. Every node must belong to a triangle.
+            !! Valid XY triangle/quadrilateral or XYZ tetrahedral/hexahedral
+            !! mesh. Every node must belong to a volume cell.
         type(csr_matrix), intent(in) :: matrix
             !! Unconstrained finite CSR diffusion matrix in mesh node order.
         real(real64), intent(in), dimension(:) :: rhs
@@ -49,14 +54,19 @@ contains
         real(real64), allocatable, dimension(:) :: pinned_rhs, x, weights
         real(real64), allocatable, dimension(:) :: max_load, sum_load, sum_abs
         real(real64), allocatable, dimension(:) :: sum_weight, mean, gauges
-        real(real64), allocatable, dimension(:,:) :: gradients
+        real(real64), allocatable, dimension(:,:) :: gradients, ref_grad
+        real(real64), allocatable, dimension(:,:) :: volume_values
+        real(real64), allocatable, dimension(:,:,:) :: volume_derivatives
+        real(real64), allocatable, dimension(:) :: shape
         integer, allocatable, dimension(:) :: parent, rank, component, roots
-        integer, allocatable, dimension(:) :: pins, table
-        integer :: n, nc, i, j, k, cell, nodes(3), a, b, root, stat, p
-        integer :: slot, table_size, node
-        real(real64) :: det, area, tol, row_scale, row_sum, row_abs
-        real(real64), parameter :: ref_grad(3,2) = reshape( &
-            [-1d0,1d0,0d0,-1d0,0d0,1d0],[3,2])
+        integer, allocatable, dimension(:) :: pins, table, nodes
+        logical, allocatable, dimension(:) :: used
+        class(reference_element), allocatable :: element
+        type(quadrature_rule) :: rule
+        integer :: n, nc, i, j, k, cell, a, b, root, stat, p, q
+        integer :: slot, table_size, node, kind, current_kind, degree
+        real(real64) :: det, tol, row_scale, row_sum, row_abs
+        logical :: spatial
         character(512) :: message
 
         error = ''
@@ -72,7 +82,11 @@ contains
             error = 'Neumann mesh coordinates must be finite'
             return
         end if
-        if (any(model%coordinates(3,:) /= 0d0)) then
+        spatial = any(model%cell_types == cell_tetrahedron .or. &
+            model%cell_types == cell_tetrahedron10 .or. &
+            model%cell_types == cell_hexahedron .or. &
+            model%cell_types == cell_hexahedron20)
+        if (.not. spatial .and. any(model%coordinates(3,:) /= 0d0)) then
             error = 'Neumann mesh must lie in the global XY plane'
             return
         end if
@@ -104,6 +118,7 @@ contains
             return
         end if
         allocate(parent(n), rank(n), component(n), roots(n), weights(n), &
+            used(n), &
             stat=stat, errmsg=message)
         if (stat /= 0) then
             error = 'Cannot allocate Neumann workspace: ' // trim(message)
@@ -112,34 +127,74 @@ contains
         parent = [(i,i=1,n)]
         rank = 0
         weights = 0d0
+        used = .false.
+        current_kind = 0
         do cell = 1, size(model%cell_ids)
-            select case (model%cell_types(cell))
-            case (cell_triangle)
-                nodes = model%connectivity( &
-                    model%offsets(cell):model%offsets(cell)+2)
-                call map_gradients_2d(model%coordinates(1:2,nodes), ref_grad, &
-                    gradients, det, error)
-                if (len(error) /= 0) then
-                    error = 'Invalid Neumann triangle: ' // error
+            kind = model%cell_types(cell)
+            select case (kind)
+            case (cell_triangle, cell_triangle6, cell_quadrilateral, &
+                cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron, &
+                cell_tetrahedron10, cell_hexahedron, cell_hexahedron20)
+                if (spatial .and. (kind == cell_triangle .or. &
+                    kind == cell_triangle6 .or. kind == cell_quadrilateral &
+                    .or. kind == cell_quadrilateral8)) cycle
+                if (spatial .and. kind == cell_quadrilateral9) then
+                    error = 'Unsupported boundary cell in 3D Neumann mesh'
                     return
                 end if
-                area = det/2d0
-                if (area <= 0d0) then
-                    error = 'Neumann triangle area is not representable'
-                    return
+                nodes = model%connectivity(model%offsets(cell): &
+                    model%offsets(cell+1)-1)
+                used(nodes) = .true.
+                if (kind /= current_kind) then
+                    call create_element(kind, element, error)
+                    if (len(error) /= 0) return
+                    degree = 6
+                    if (kind == cell_triangle .or. &
+                        kind == cell_tetrahedron) degree = 1
+                    call create_quadrature(kind, degree, rule, error)
+                    if (len(error) /= 0) return
+                    if (allocated(volume_values)) &
+                        deallocate(volume_values,volume_derivatives)
+                    allocate(volume_values(element%node_count(), &
+                        size(rule%weights)), &
+                        volume_derivatives(element%node_count(), &
+                        element%dimension(),size(rule%weights)))
+                    do q = 1, size(rule%weights)
+                        call element%evaluate(rule%points(:,q), shape, error, &
+                            ref_grad)
+                        if (len(error) /= 0) return
+                        volume_values(:,q) = shape
+                        volume_derivatives(:,:,q) = ref_grad
+                    end do
+                    current_kind = kind
                 end if
-                weights(nodes) = weights(nodes)+area/3d0
-                call merge_nodes(nodes(1),nodes(2))
-                call merge_nodes(nodes(1),nodes(3))
-            case (cell_point, cell_line)
+                do q = 1, size(rule%weights)
+                    if (spatial) then
+                        call map_gradients_3d(model%coordinates(:,nodes), &
+                            volume_derivatives(:,:,q),gradients,det,error)
+                    else
+                        call map_gradients_2d(model%coordinates(1:2,nodes), &
+                            volume_derivatives(:,:,q),gradients,det,error)
+                    end if
+                    if (len(error) /= 0) then
+                        error = 'Invalid Neumann cell mapping: ' // error
+                        return
+                    end if
+                    weights(nodes) = weights(nodes) + &
+                        (det*rule%weights(q))*volume_values(:,q)
+                end do
+                do i = 2, size(nodes)
+                    call merge_nodes(nodes(1),nodes(i))
+                end do
+            case (cell_point, cell_line, cell_line3)
                 cycle
             case default
-                error = 'Neumann gauge supports linear triangles only'
+                error = 'Unsupported cell in Neumann mesh'
                 return
             end select
         end do
-        if (.not. all(ieee_is_finite(weights)) .or. any(weights <= 0d0)) then
-            error = 'Every Neumann node needs a finite positive area weight'
+        if (.not. all(ieee_is_finite(weights)) .or. .not. all(used)) then
+            error = 'Every Neumann node must belong to a finite-measure cell'
             return
         end if
         roots = 0
@@ -194,8 +249,9 @@ contains
                 return
             end if
         end do
-        if (.not. all(ieee_is_finite(sum_weight))) then
-            error = 'Neumann component area is not finite'
+        if (.not. all(ieee_is_finite(sum_weight)) .or. &
+            any(sum_weight <= 0d0)) then
+            error = 'Neumann component measure must be finite and positive'
             return
         end if
         do i = 1, n
@@ -298,7 +354,7 @@ contains
         end function
 ! ------------------------------------------------------------------------------
         subroutine merge_nodes(first, second)
-            !! Merge the components containing two triangle nodes.
+            !! Merge the components containing two volume-cell nodes.
             integer, intent(in) :: first
                 !! First node index.
             integer, intent(in) :: second

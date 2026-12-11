@@ -6,7 +6,8 @@ module fem_vtu
     use fem_mesh, only : mesh, nodal_field, cell_point, cell_line, &
         cell_triangle, cell_quadrilateral, cell_tetrahedron, cell_hexahedron, &
         cell_wedge, cell_pyramid, cell_line3, cell_triangle6, &
-        cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron10
+        cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron10, &
+        cell_hexahedron20
     use fem_mesh_io, only : mesh_writer, validate_output
     implicit none
     private
@@ -154,6 +155,8 @@ contains
             kind = 23
         case (cell_tetrahedron10)
             kind = 24
+        case (cell_hexahedron20)
+            kind = 25
         case (cell_quadrilateral9)
             kind = 28
         case default

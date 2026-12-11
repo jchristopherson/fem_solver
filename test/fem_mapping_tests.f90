@@ -4,9 +4,10 @@ program fem_mapping_tests
     !! Exercise physical gradient mapping and invalid geometric inputs.
     use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
-    use fem_kernel, only : map_gradients_2d
+    use fem_kernel, only : map_gradients_2d, map_gradients_3d
     implicit none
     real(real64) :: xy(2,3), reference(3,2), det, nan
+    real(real64) :: xyz(3,4), reference3(4,3)
     real(real64), allocatable, dimension(:,:) :: gradients
     character(:), allocatable :: error
 
@@ -43,6 +44,33 @@ program fem_mapping_tests
     xy(1,1) = nan
     call map_gradients_2d(xy, reference, gradients, det, error)
     call require(len(error) > 0, 'reject nonfinite coordinates')
+
+    reference3 = reshape([-1d0,1d0,0d0,0d0, -1d0,0d0,1d0,0d0, &
+        -1d0,0d0,0d0,1d0],[4,3])
+    xyz = reshape([0d0,0d0,0d0, 2d0,0d0,0d0, &
+        1d0,3d0,0d0, 1d0,1d0,4d0],[3,4])
+    call map_gradients_3d(xyz,reference3,gradients,det,error)
+    call require(error == '', 'map skew tetrahedron: '//error)
+    call require(abs(det-24d0) < 1d-12, '3D skew determinant')
+    call require(all(abs(gradients-reshape([ &
+        -0.5d0,0.5d0,0d0,0d0, &
+        -1d0/6d0,-1d0/6d0,1d0/3d0,0d0, &
+        -1d0/12d0,-1d0/12d0,-1d0/12d0,0.25d0],[4,3])) < 1d-13), &
+        '3D skew physical gradients')
+    xyz = xyz+1d9
+    call map_gradients_3d(xyz,reference3,gradients,det,error)
+    call require(error == '' .and. abs(det-24d0) < 1d-12, &
+        '3D mapping is translation independent')
+    xyz(:,2:3) = xyz(:,3:2:-1)
+    call map_gradients_3d(xyz,reference3,gradients,det,error)
+    call require(len(error) > 0 .and. .not. allocated(gradients) .and. &
+        det == 0d0, 'reject inverted tetrahedron')
+    call map_gradients_3d(xyz(:,1:3),reference3,gradients,det,error)
+    call require(len(error) > 0, 'reject inconsistent 3D dimensions')
+    reference3(1,1) = 0d0
+    call map_gradients_3d(xyz,reference3,gradients,det,error)
+    call require(index(error,'sum to zero') > 0, &
+        'reject invalid 3D reference derivatives')
 contains
 ! ------------------------------------------------------------------------------
     subroutine require(condition, message)

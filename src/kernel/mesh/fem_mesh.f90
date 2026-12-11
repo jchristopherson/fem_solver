@@ -23,6 +23,7 @@ module fem_mesh
     public :: cell_quadrilateral8
     public :: cell_quadrilateral9
     public :: cell_tetrahedron10
+    public :: cell_hexahedron20
 
     ! Library cell identifiers are independent of any mesh file format; the
     ! suffix, when present, gives the number of nodes in a quadratic cell.
@@ -32,6 +33,7 @@ module fem_mesh
     integer, parameter :: cell_line3 = 9, cell_triangle6 = 10
     integer, parameter :: cell_quadrilateral8 = 11, cell_quadrilateral9 = 12
     integer, parameter :: cell_tetrahedron10 = 13
+    integer, parameter :: cell_hexahedron20 = 14
 
     type :: physical_group
         !! Named or unnamed mesh region containing cells of one dimension.
@@ -103,6 +105,8 @@ contains
             n = 9
         case (cell_tetrahedron10)
             n = 10
+        case (cell_hexahedron20)
+            n = 20
         case default
             n = 0
         end select
@@ -121,7 +125,7 @@ contains
             cell_quadrilateral8, cell_quadrilateral9)
             n = 2
         case (cell_tetrahedron, cell_hexahedron, cell_wedge, cell_pyramid, &
-            cell_tetrahedron10)
+            cell_tetrahedron10, cell_hexahedron20)
             n = 3
         case default
             n = -1

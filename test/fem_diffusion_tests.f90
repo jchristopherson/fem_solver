@@ -35,7 +35,33 @@ module diffusion_test_values
     contains
         procedure :: evaluate => evaluate_varying_tensor
     end type
+    type, extends(scalar_diffusion_data) :: spatial_volume_value
+        !! Three-dimensional affine test data, 1 + z.
+    contains
+        procedure :: evaluate => evaluate_spatial_value
+    end type
 contains
+    subroutine evaluate_spatial_value(this, position, time, cell_index, &
+        cell_id, value, error)
+        !! Evaluate the z-dependent test field.
+        class(spatial_volume_value), intent(in) :: this
+            !! Test data object.
+        real(real64), intent(in) :: position(3)
+            !! Physical quadrature point.
+        real(real64), intent(in) :: time
+            !! Evaluation time, unused.
+        integer, intent(in) :: cell_index
+            !! Mesh cell position, unused.
+        integer(int64), intent(in) :: cell_id
+            !! External cell identifier, unused.
+        real(real64), intent(out) :: value
+            !! The value 1 + z.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success.
+        value = 1d0+position(3)
+        error = ''
+    end subroutine
+! ------------------------------------------------------------------------------
     function evaluate_test_value(this, position, time) result(value)
         !! Evaluate the selected test data at a physical position and time.
         class(test_value), intent(in) :: this
@@ -112,7 +138,10 @@ program fem_diffusion_tests
     use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
     use linalg_sparse, only : csr_matrix, csr_to_dense
-    use fem_kernel, only : mesh, cell_line, cell_triangle, cell_tetrahedron, &
+    use fem_kernel, only : mesh, cell_line, cell_line3, cell_triangle, &
+        cell_triangle6, cell_quadrilateral, cell_quadrilateral8, &
+        cell_quadrilateral9, cell_tetrahedron, cell_tetrahedron10, &
+        cell_hexahedron, cell_hexahedron20, &
         nodal_dof_map, dirichlet_condition, neumann_condition, &
         robin_condition, &
         constant_boundary_value, collect_dirichlet_dofs, apply_dirichlet_dofs, &
@@ -122,8 +151,11 @@ program fem_diffusion_tests
         assemble_diffusion_with_fields, &
         constant_diffusion_data, cell_diffusion_data, &
         assemble_diffusion_with_tensor, constant_tensor_diffusion_data, &
-        cell_tensor_diffusion_data, solve_diffusion_neumann
-    use diffusion_test_values, only : test_value, volume_value, varying_tensor
+        cell_tensor_diffusion_data, solve_diffusion_neumann, &
+        assemble_diffusion_with_tensor_3d, constant_tensor_diffusion_data_3d, &
+        cell_tensor_diffusion_data_3d
+    use diffusion_test_values, only : test_value, volume_value, &
+        varying_tensor, spatial_volume_value
     implicit none
     real(real64) :: coarse, fine
 
@@ -132,6 +164,10 @@ program fem_diffusion_tests
     call test_volume_data()
     call test_tensor_data()
     call test_neumann_gauges()
+    call test_higher_order()
+    call test_tetrahedral_diffusion()
+    call test_quadratic_solids()
+    call test_quadratic_solid_faces()
     coarse = manufactured_error(4)
     fine = manufactured_error(8)
     call require(coarse > 0d0 .and. fine > 0d0 .and. coarse/fine > 3.8d0, &
@@ -141,6 +177,603 @@ program fem_diffusion_tests
     call require(coarse > 0d0 .and. fine > 0d0 .and. coarse/fine > 3.5d0, &
         'variable-conductivity manufactured solution converges')
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_quadratic_solid_faces()
+        !! Check matching and mismatched faces between quadratic solid cells.
+        integer, parameter :: types(2) = [cell_tetrahedron10, &
+            cell_hexahedron20]
+        integer, parameter :: tet_face(6) = [1,2,3,5,6,7]
+        integer, parameter :: hex_face(8) = [2,3,7,6,10,19,14,18]
+        type(mesh) :: model, invalid
+        type(csr_matrix) :: matrix
+        type(neumann_condition) :: natural(1), flux
+        class(reference_element), allocatable :: element
+        real(real64), allocatable :: reference(:,:), dense(:,:)
+        real(real64), allocatable :: rhs(:), field(:)
+        real(real64) :: xyz(3), coordinates(3,40)
+        integer :: c, element_number, i, j, nn, n, map(20,2)
+        integer :: face_count, face_kind, local_mid
+        logical :: found
+        character(:), allocatable :: error
+
+        do c = 1, 2
+            call create_element(types(c),element,error)
+            call require(error == '', 'create adjacent solid element')
+            call element%reference_nodes(reference)
+            nn = size(reference,2)
+            n = 0
+            do element_number = 1, 2
+                do i = 1, nn
+                    xyz = reference(:,i)
+                    if (types(c) == cell_hexahedron20) then
+                        xyz = (xyz+1d0)/2d0
+                        xyz(1) = xyz(1)+element_number-1
+                    else if (element_number == 2) then
+                        xyz = [reference(2,i),reference(1,i),-reference(3,i)]
+                    end if
+                    found = .false.
+                    do j = 1, n
+                        if (all(xyz == coordinates(:,j))) then
+                            found = .true.
+                            exit
+                        end if
+                    end do
+                    if (.not. found) then
+                        n = n+1
+                        coordinates(:,n) = xyz
+                        j = n
+                    end if
+                    map(i,element_number) = j
+                end do
+            end do
+            face_count = 6
+            face_kind = cell_triangle6
+            local_mid = 5
+            if (types(c) == cell_hexahedron20) then
+                face_count = 8
+                face_kind = cell_quadrilateral8
+                local_mid = 12
+            end if
+            model%coordinates = coordinates(:,:n)
+            model%node_ids = [(int(i,int64),i=1,n)]
+            model%cell_ids = [1_int64,2_int64,3_int64]
+            model%cell_types = [types(c),types(c),face_kind]
+            model%offsets = [1,nn+1,2*nn+1,2*nn+face_count+1]
+            allocate(model%connectivity(2*nn+face_count))
+            model%connectivity(:nn) = map(:nn,1)
+            model%connectivity(nn+1:2*nn) = map(:nn,2)
+            if (types(c) == cell_tetrahedron10) then
+                model%connectivity(2*nn+1:) = map(tet_face,1)
+            else
+                model%connectivity(2*nn+1:) = map(hex_face,1)
+            end if
+            call assemble_diffusion(model,1d0,0d0,'u',0d0,matrix,rhs,error)
+            call require(error == '', 'conforming quadratic solids: '//error)
+            flux%field_name = 'u'
+            flux%target_ids = [3_int64]
+            flux%flux = constant_boundary_value(1d0)
+            natural(1) = flux
+            call assemble_diffusion(model,1d0,0d0,'u',0d0,matrix,rhs,error, &
+                neumann=natural)
+            call require(index(error,'exterior face') > 0, &
+                'reject natural condition on shared quadratic face')
+            invalid = model
+            j = invalid%connectivity(invalid%offsets(2)+local_mid-1)
+            invalid%coordinates = reshape([reshape(model%coordinates,[3*n]), &
+                model%coordinates(:,j)],[3,n+1])
+            invalid%node_ids = [model%node_ids,int(n+1,int64)]
+            invalid%connectivity(invalid%offsets(2)+local_mid-1) = n+1
+            call assemble_diffusion(invalid,1d0,0d0,'u',0d0,matrix,rhs,error)
+            call require(index(error,'nonconforming faces') > 0, &
+                'reject unequal midpoint IDs on a shared solid face')
+            deallocate(model%coordinates,model%node_ids,model%cell_ids, &
+                model%cell_types,model%offsets,model%connectivity)
+        end do
+        call create_element(cell_hexahedron,element,error)
+        call require(error == '', 'create linear hexahedron')
+        call element%reference_nodes(reference)
+        model%coordinates = (reference+1d0)/2d0
+        model%node_ids = [(int(i,int64),i=1,8)]
+        model%cell_ids = [1_int64]
+        model%cell_types = [cell_hexahedron]
+        model%offsets = [1,9]
+        model%connectivity = [(i,i=1,8)]
+        call assemble_diffusion(model,1d0,0d0,'u',0d0,matrix,rhs,error)
+        call require(error == '', 'assemble linear hexahedron: '//error)
+        dense = csr_to_dense(matrix)
+        field = reference(1,:)*reference(2,:)*reference(3,:)
+        call require(abs(dot_product(field,matmul(dense,field))-4d0/3d0) &
+            < 1d-11, 'linear hexahedron has no underintegrated mode')
+        model%cell_ids = [1_int64,2_int64]
+        model%cell_types = [cell_hexahedron,cell_quadrilateral]
+        model%offsets = [1,9,13]
+        model%connectivity = [(i,i=1,8),2,3,7,6]
+        flux%field_name = 'u'
+        flux%target_ids = [2_int64]
+        flux%flux = constant_boundary_value(2d0)
+        natural(1) = flux
+        call assemble_diffusion(model,1d0,0d0,'u',0d0,matrix,rhs,error, &
+            neumann=natural)
+        call require(error == '', 'linear hexahedron face: '//error)
+        call require(abs(sum(rhs)-2d0) < 1d-12, &
+            'linear hexahedron face flux')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_quadratic_solids()
+        !! Check 3D quadratic solids, face loads and pure-Neumann solutions.
+        integer, parameter :: types(2) = [cell_tetrahedron10, &
+            cell_hexahedron20]
+        integer, parameter :: tetra_faces(6,4) = reshape([ &
+            1,2,3,5,6,7, 1,2,4,5,9,8, &
+            1,3,4,7,10,8, 2,3,4,6,10,9],[6,4])
+        integer, parameter :: hex_faces(8,6) = reshape([ &
+            1,2,3,4,9,10,11,12, 5,6,7,8,13,14,15,16, &
+            1,2,6,5,9,18,13,17, 2,3,7,6,10,19,14,18, &
+            3,4,8,7,11,20,15,19, 4,1,5,8,12,17,16,20],[8,6])
+        type(mesh) :: model, invalid
+        type(csr_matrix) :: matrix, robin_matrix
+        type(neumann_condition) :: natural(1), flux
+        type(robin_condition) :: robin(1), relation
+        type(constant_tensor_diffusion_data_3d) :: tensor
+        type(constant_diffusion_data) :: source
+        type(csr_gmres_solver) :: solver
+        type(iterative_solver_info) :: info
+        class(reference_element), allocatable :: element
+        real(real64), allocatable :: reference(:,:), rhs(:), x(:), field(:)
+        real(real64), allocatable :: dense(:,:), robin_dense(:,:), extra(:)
+        real(real64) :: volume, expected_mean, factor
+        integer :: c, i, nn, nf, nface, p, face_kind
+        character(:), allocatable :: error
+
+        solver%relative_tolerance = 1d-12
+        solver%absolute_tolerance = 1d-13
+        solver%max_matvecs = 2000
+        do c = 1, 2
+            call create_element(types(c),element,error)
+            call require(error == '', 'create quadratic solid')
+            call element%reference_nodes(reference)
+            nn = size(reference,2)
+            nf = 4
+            nface = 6
+            face_kind = cell_triangle6
+            volume = 1d0/6d0
+            expected_mean = 0.3d0
+            if (types(c) == cell_hexahedron20) then
+                nf = 6
+                nface = 8
+                face_kind = cell_quadrilateral8
+                volume = 1d0
+                expected_mean = 1d0
+                reference = (reference+1d0)/2d0
+            end if
+            model%coordinates = reference
+            model%node_ids = [(int(i,int64),i=1,nn)]
+            allocate(model%cell_ids(nf+1),model%cell_types(nf+1), &
+                model%offsets(nf+2),model%connectivity(nn+nf*nface))
+            model%cell_ids = [(int(10+i,int64),i=1,nf+1)]
+            model%cell_types = face_kind
+            model%cell_types(1) = types(c)
+            model%offsets(1:2) = [1,nn+1]
+            model%connectivity(:nn) = [(i,i=1,nn)]
+            p = nn+1
+            do i = 1, nf
+                if (types(c) == cell_tetrahedron10) then
+                    model%connectivity(p:p+nface-1) = tetra_faces(:,i)
+                else
+                    model%connectivity(p:p+nface-1) = hex_faces(:,i)
+                end if
+                p = p+nface
+                model%offsets(i+2) = p
+            end do
+            call assemble_diffusion(model,1d0,6d0,'u',0d0,matrix,rhs,error)
+            call require(error == '', 'quadratic solid assembly: '//error)
+            dense = csr_to_dense(matrix)
+            field = model%coordinates(1,:)+2d0*model%coordinates(2,:)+ &
+                3d0*model%coordinates(3,:)
+            call require(abs(sum(rhs)-6d0*volume) < 1d-11, &
+                'quadratic solid source integral')
+            call require(abs(dot_product(field,matmul(dense,field))- &
+                14d0*volume) < 1d-10, 'quadratic solid affine energy')
+            tensor%value = reshape([2d0,0d0,0d0, 0d0,3d0,0d0, &
+                0d0,0d0,4d0],[3,3])
+            source%value = 0d0
+            call assemble_diffusion_with_tensor_3d(model,tensor,source,'u', &
+                0d0,matrix,rhs,error)
+            call require(error == '', 'quadratic solid tensor: '//error)
+            dense = csr_to_dense(matrix)
+            call require(abs(dot_product(field,matmul(dense,field))- &
+                50d0*volume) < 1d-10, 'quadratic solid tensor energy')
+            call assemble_diffusion_with_tensor_3d(model,tensor,source,'u', &
+                0d0,matrix,rhs,error,volume_degree=3)
+            call require(index(error,'volume degree 4 to 13') > 0 .and. &
+                .not. allocated(rhs), 'reject low quadratic volume degree')
+
+            ! Exact u=x^2+y^2+z^2 has source -6 and nonzero flux only on
+            ! the tetrahedron's slanted face or the cube's positive faces.
+            flux%field_name = 'u'
+            if (types(c) == cell_tetrahedron10) then
+                flux%target_ids = [15_int64]
+                flux%flux = constant_boundary_value(2d0/sqrt(3d0))
+            else
+                flux%target_ids = [13_int64,15_int64,16_int64]
+                flux%flux = constant_boundary_value(2d0)
+            end if
+            natural(1) = flux
+            call assemble_diffusion(model,1d0,-6d0,'u',0d0,matrix,rhs,error, &
+                neumann=natural,boundary_degree=3)
+            call require(index(error,'boundaries need degree 4 to 13') > 0 &
+                .and. .not. allocated(rhs), &
+                'reject low quadratic face degree')
+            call assemble_diffusion(model,1d0,-6d0,'u',0d0,matrix,rhs,error, &
+                neumann=natural)
+            call require(error == '', 'quadratic solid face loads: '//error)
+            call require(abs(sum(rhs)) < 1d-11, 'quadratic load compatibility')
+            call solve_diffusion_neumann(model,matrix,rhs,solver,x,info,error)
+            call require(error == '', 'quadratic solid gauge: '//error)
+            field = sum(model%coordinates**2,dim=1)-expected_mean
+            call require(maxval(abs(x-field)) < 1d-9, &
+                'quadratic solid manufactured Neumann solution')
+
+            relation%field_name = 'u'
+            relation%target_ids = [12_int64]
+            relation%a = constant_boundary_value(1d0)
+            relation%b = constant_boundary_value(1d0)
+            relation%g = constant_boundary_value(0d0)
+            robin(1) = relation
+            call assemble_diffusion(model,1d0,0d0,'u',0d0, &
+                robin_matrix,extra,error,robin=robin)
+            call require(error == '', 'quadratic solid Robin face: '//error)
+            robin_dense = csr_to_dense(robin_matrix)
+            call assemble_diffusion(model,1d0,0d0,'u',0d0,matrix,rhs,error)
+            call require(error == '', 'quadratic solid reference: '//error)
+            dense = csr_to_dense(matrix)
+            p = model%connectivity(model%offsets(2)+nface/2)
+            factor = 4d0/45d0
+            if (types(c) == cell_hexahedron20) factor = 8d0/45d0
+            call require(abs(robin_dense(p,p)-dense(p,p)-factor) < 1d-11, &
+                'quadratic face consistent Robin integral')
+            invalid = model
+            invalid%connectivity(invalid%offsets(2)+nface/2) = nn
+            call assemble_diffusion(invalid,1d0,0d0,'u',0d0, &
+                matrix,rhs,error,robin=robin)
+            call require(index(error,'does not match') > 0, &
+                'reject mismatched quadratic face midpoint')
+            invalid = model
+            p = invalid%connectivity(invalid%offsets(2)+nface/2)
+            invalid%coordinates(2,p) = -0.2d0
+            flux%target_ids = [12_int64]
+            flux%flux = constant_boundary_value(1d0)
+            natural(1) = flux
+            call assemble_diffusion(invalid,1d0,0d0,'u',0d0, &
+                matrix,rhs,error,neumann=natural)
+            call require(error == '', 'curved solid face: '//error)
+            factor = 0.5d0+0.8d0/6d0
+            if (types(c) == cell_hexahedron20) factor = 1d0+0.4d0/3d0
+            call require(abs(sum(rhs)-factor) < 1d-11, &
+                'integrate curved isoparametric face')
+            deallocate(model%coordinates,model%node_ids,model%cell_ids, &
+                model%cell_types,model%offsets,model%connectivity)
+        end do
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_higher_order()
+        !! Check isoparametric cells, quadratic edges and the integral gauge.
+        integer, parameter :: kinds(4) = [cell_triangle6,cell_quadrilateral, &
+            cell_quadrilateral8,cell_quadrilateral9]
+        type(mesh) :: model, invalid
+        type(csr_matrix) :: matrix, boundary_matrix
+        type(neumann_condition) :: natural(1), flux
+        type(robin_condition) :: robin(1), relation
+        type(csr_gmres_solver) :: solver
+        type(iterative_solver_info) :: info
+        type(constant_tensor_diffusion_data) :: tensor
+        type(constant_diffusion_data) :: source
+        type(dirichlet_condition) :: fixed(1), prescribed
+        type(test_value) :: exact
+        class(reference_element), allocatable :: element
+        real(real64), allocatable :: reference(:,:), rhs(:), boundary_rhs(:)
+        real(real64), allocatable :: dense(:,:), with_boundary(:,:), x(:)
+        real(real64), allocatable :: field(:)
+        real(real64) :: area, mean_value
+        integer :: c, i, nn, corners, mid, edge_kind
+        character(:), allocatable :: error
+
+        solver%relative_tolerance = 1d-12
+        solver%absolute_tolerance = 1d-13
+        do c = 1, size(kinds)
+            call create_element(kinds(c),element,error)
+            call require(error == '', 'create higher-order element')
+            call element%reference_nodes(reference)
+            nn = size(reference,2)
+            allocate(model%coordinates(3,nn),model%node_ids(nn))
+            model%coordinates = 0d0
+            if (kinds(c) == cell_triangle6) then
+                model%coordinates(1:2,:) = reference
+                area = 0.5d0
+                mean_value = 2d0/3d0
+                corners = 3
+            else
+                model%coordinates(1:2,:) = (reference+1d0)/2d0
+                area = 1d0
+                mean_value = 1d0
+                corners = 4
+            end if
+            model%node_ids = [(int(i,int64),i=1,nn)]
+            model%cell_ids = [10_int64,20_int64]
+            edge_kind = cell_line
+            model%cell_types = [kinds(c),edge_kind]
+            model%connectivity = [(i,i=1,nn),1,2]
+            if (nn >= 2*corners) then
+                edge_kind = cell_line3
+                model%cell_types(2) = edge_kind
+                model%connectivity = [model%connectivity,corners+1]
+            end if
+            model%offsets = [1,nn+1,size(model%connectivity)+1]
+            call assemble_diffusion(model,1d0,2d0,'u',0d0,matrix,rhs,error)
+            call require(error == '', 'assemble higher-order cell: '//error)
+            dense = csr_to_dense(matrix)
+            field = model%coordinates(1,:)+model%coordinates(2,:)
+            call require(abs(sum(rhs)-2d0*area) < 1d-12, &
+                'integrate higher-order source')
+            call require(abs(dot_product(field,matmul(dense,field))- &
+                2d0*area) < 1d-11, 'higher-order affine field energy')
+            call require(maxval(abs(matmul(dense,spread(1d0,1,nn)))) &
+                < 1d-11, 'higher-order constant nullspace')
+            rhs = matmul(dense,field)
+            call solve_diffusion_neumann(model,matrix,rhs,solver,x,info,error)
+            call require(error == '', 'higher-order Neumann gauge: '//error)
+            call require(maxval(abs(x-field+mean_value)) < 1d-9, &
+                'higher-order area-weighted mean')
+            tensor%value = reshape([2d0,0.5d0,0.5d0,3d0],[2,2])
+            source%value = 0d0
+            call assemble_diffusion_with_tensor(model,tensor,source,'u',0d0, &
+                matrix,rhs,error)
+            call require(error == '', 'higher-order tensor assembly: '//error)
+            dense = csr_to_dense(matrix)
+            call require(abs(dot_product(field,matmul(dense,field))- &
+                6d0*area) < 1d-11, 'higher-order tensor energy')
+
+            if (kinds(c) == cell_quadrilateral9) then
+                prescribed%field_name = 'u'
+                prescribed%target_ids = [(int(i,int64),i=1,8)]
+                exact%quadratic = .true.
+                prescribed%value = exact
+                fixed(1) = prescribed
+                call assemble_diffusion(model,1d0,2d0,'u',0d0, &
+                    matrix,rhs,error)
+                call require(error == '', 'assemble quadratic patch')
+                call solve_model(model,matrix,rhs,fixed,x)
+                call require(maxval(abs(x-model%coordinates(1,:)* &
+                    (1d0-model%coordinates(1,:)))) < 1d-10, &
+                    'quadratic patch including unconstrained interior node')
+            end if
+            flux%field_name = 'u'
+            flux%target_ids = [20_int64]
+            flux%flux = constant_boundary_value(2d0)
+            natural(1) = flux
+            call assemble_diffusion(model,1d0,0d0,'u',0d0,matrix,rhs,error, &
+                neumann=natural)
+            call require(error == '', 'higher-order Neumann edge: '//error)
+            if (edge_kind == cell_line3) then
+                mid = corners+1
+                call require(abs(rhs(1)-1d0/3d0) < 1d-12 .and. &
+                    abs(rhs(2)-1d0/3d0) < 1d-12 .and. &
+                    abs(rhs(mid)-4d0/3d0) < 1d-12, &
+                    'quadratic edge consistent load')
+                relation%field_name = 'u'
+                relation%target_ids = [20_int64]
+                relation%a = constant_boundary_value(1d0)
+                relation%b = constant_boundary_value(1d0)
+                relation%g = constant_boundary_value(0d0)
+                robin(1) = relation
+                call assemble_diffusion(model,1d0,0d0,'u',0d0, &
+                    boundary_matrix,boundary_rhs,error,robin=robin)
+                call require(error == '', 'quadratic Robin edge: '//error)
+                with_boundary = csr_to_dense(boundary_matrix)
+                dense = csr_to_dense(matrix)
+                call require(abs(with_boundary(mid,mid)-dense(mid,mid)- &
+                    8d0/15d0) < 1d-12, 'quadratic Robin consistent matrix')
+                invalid = model
+                invalid%connectivity(size(invalid%connectivity)) = corners+2
+                call assemble_diffusion(invalid,1d0,0d0,'u',0d0, &
+                    matrix,rhs,error,neumann=natural)
+                call require(len(error) > 0, 'reject mismatched edge midpoint')
+                if (kinds(c) == cell_triangle6) then
+                    invalid = model
+                    invalid%coordinates(2,4) = -0.2d0
+                    call assemble_diffusion(invalid,1d0,2d0,'u',0d0, &
+                        matrix,rhs,error,neumann=natural,boundary_degree=12)
+                    call require(error == '', 'curved triangle: '//error)
+                    call require(abs(sum(rhs)- &
+                        (2d0*(0.5d0+0.8d0/6d0) + &
+                        2d0*(0.5d0*sqrt(1.64d0)+asinh(0.8d0)/1.6d0))) &
+                        < 1d-7, 'curved cell and edge integration')
+                    invalid%coordinates(2,4) = 10d0
+                    call assemble_diffusion(invalid,1d0,0d0,'u',0d0, &
+                        matrix,rhs,error)
+                    call require(len(error) > 0, &
+                        'reject inverted curved cell mapping')
+                end if
+            end if
+            deallocate(model%coordinates,model%node_ids,model%cell_ids, &
+                model%cell_types,model%connectivity,model%offsets)
+        end do
+        model%coordinates = reshape([0d0,0d0,0d0, 1d0,0d0,0d0, &
+            1d0,1d0,0d0, 0d0,1d0,0d0, 0.5d0,0d0,0d0, &
+            1d0,0.5d0,0d0, 0.5d0,0.5d0,0d0, 0.5d0,1d0,0d0, &
+            0d0,0.5d0,0d0],[3,9])
+        model%node_ids = [(int(i,int64),i=1,9)]
+        model%cell_ids = [10_int64,11_int64]
+        model%cell_types = [cell_triangle6,cell_triangle6]
+        model%offsets = [1,7,13]
+        model%connectivity = [1,2,3,5,6,7, 1,3,4,7,8,9]
+        call assemble_diffusion(model,1d0,0d0,'u',0d0,matrix,rhs,error)
+        call require(error == '', 'conforming quadratic cells: '//error)
+        invalid = model
+        invalid%coordinates = reshape([reshape(model%coordinates,[27]), &
+            0.5d0,0.5d0,0d0],[3,10])
+        invalid%node_ids = [model%node_ids,10_int64]
+        invalid%connectivity(10) = 10
+        call assemble_diffusion(invalid,1d0,0d0,'u',0d0,matrix,rhs,error)
+        call require(index(error,'nonconforming') > 0, &
+            'reject unequal midpoint IDs on a shared edge')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_tetrahedral_diffusion()
+        !! Check 3D volume, triangular faces and mean-zero Neumann solutions.
+        type(mesh) :: model, invalid, patch
+        type(csr_matrix) :: matrix, boundary_matrix
+        type(neumann_condition) :: natural(1), flux, patch_flux(4)
+        type(robin_condition) :: robin(1), relation
+        type(constant_tensor_diffusion_data) :: tensor
+        type(constant_tensor_diffusion_data_3d) :: tensor3
+        type(cell_tensor_diffusion_data_3d) :: per_cell
+        type(constant_diffusion_data) :: source
+        type(spatial_volume_value) :: varying
+        type(csr_gmres_solver) :: solver
+        type(iterative_solver_info) :: info
+        real(real64), allocatable :: rhs(:), boundary_rhs(:), x(:)
+        real(real64), allocatable :: dense(:,:), with_boundary(:,:)
+        real(real64) :: field(4)
+        integer :: i
+        character(:), allocatable :: error
+
+        model%coordinates = reshape([0d0,0d0,0d0, 2d0,0d0,0d0, &
+            1d0,3d0,0d0, 1d0,1d0,4d0],[3,4])
+        model%node_ids = [1_int64,2_int64,3_int64,4_int64]
+        model%cell_ids = [10_int64,20_int64]
+        model%cell_types = [cell_tetrahedron,cell_triangle]
+        model%offsets = [1,5,8]
+        model%connectivity = [1,2,3,4, 3,2,1]
+        call assemble_diffusion(model,1d0,3d0,'u',0d0,matrix,rhs,error)
+        call require(error == '', 'assemble tetrahedron: '//error)
+        dense = csr_to_dense(matrix)
+        field = model%coordinates(1,:)+2d0*model%coordinates(2,:)+ &
+            3d0*model%coordinates(3,:)
+        call require(abs(sum(rhs)-12d0) < 1d-11, '3D source integral')
+        call require(abs(dot_product(field,matmul(dense,field))-56d0) &
+            < 1d-10, 'skew tetrahedron affine energy')
+        call require(maxval(abs(matmul(dense,[1d0,1d0,1d0,1d0]))) &
+            < 1d-12, '3D constant nullspace')
+        call assemble_diffusion_with_fields(model,varying,varying,'u',0d0, &
+            matrix,rhs,error)
+        call require(error == '', '3D variable data: '//error)
+        with_boundary = csr_to_dense(matrix)
+        call require(abs(dot_product(field,matmul(with_boundary,field))- &
+            112d0) < 1d-10 .and. abs(sum(rhs)-8d0) < 1d-11, &
+            'evaluate 3D conductivity and source at physical points')
+        tensor3%value = reshape([2d0,0.5d0,0.25d0, &
+            0.5d0,3d0,0.75d0, 0.25d0,0.75d0,4d0],[3,3])
+        source%value = 0d0
+        call assemble_diffusion_with_tensor_3d(model,tensor3,source,'u',0d0, &
+            matrix,rhs,error)
+        call require(error == '', '3D anisotropic tensor: '//error)
+        with_boundary = csr_to_dense(matrix)
+        call require(abs(dot_product(field,matmul(with_boundary,field))- &
+            250d0) < 1d-10, '3D anisotropic energy')
+        allocate(per_cell%values(3,3,1))
+        per_cell%values(:,:,1) = tensor3%value
+        call assemble_diffusion_with_tensor_3d(model,per_cell,source,'u',0d0, &
+            matrix,rhs,error)
+        call require(error == '', '3D per-cell tensor: '//error)
+        call require(maxval(abs(csr_to_dense(matrix)-with_boundary)) < 1d-12, &
+            '3D per-cell tensor matches constant tensor')
+        tensor3%value(1,2) = 2d0
+        call assemble_diffusion_with_tensor_3d(model,tensor3,source,'u',0d0, &
+            matrix,rhs,error)
+        call require(index(error,'symmetric') > 0, 'reject nonsymmetric XYZ')
+        tensor3%value = reshape([1d0,0d0,0d0, 0d0,1d0,2d0, &
+            0d0,2d0,1d0],[3,3])
+        call assemble_diffusion_with_tensor_3d(model,tensor3,source,'u',0d0, &
+            matrix,rhs,error)
+        call require(index(error,'positive definite') > 0, &
+            'reject indefinite XYZ tensor')
+        call assemble_diffusion(model,1d0,0d0,'u',0d0,matrix,rhs,error)
+        call require(error == '', '3D constant reference system')
+        dense = csr_to_dense(matrix)
+        rhs = matmul(dense,field)
+        solver%relative_tolerance = 1d-12
+        solver%absolute_tolerance = 1d-13
+        call solve_diffusion_neumann(model,matrix,rhs,solver,x,info,error)
+        call require(error == '', '3D Neumann gauge: '//error)
+        call require(maxval(abs(x-field+6d0)) < 1d-10, &
+            '3D volume-weighted mean')
+        flux%field_name = 'u'
+        flux%target_ids = [20_int64,20_int64]
+        flux%flux = constant_boundary_value(2d0)
+        natural(1) = flux
+        call assemble_diffusion(model,1d0,0d0,'u',0d0,matrix,rhs,error, &
+            neumann=natural)
+        call require(error == '', '3D Neumann face: '//error)
+        call require(maxval(abs(rhs-[2d0,2d0,2d0,0d0])) < 1d-11, &
+            '3D face flux and repeated targets')
+        relation%field_name = 'u'
+        relation%target_ids = [20_int64]
+        relation%a = constant_boundary_value(1d0)
+        relation%b = constant_boundary_value(1d0)
+        relation%g = constant_boundary_value(0d0)
+        robin(1) = relation
+        call assemble_diffusion(model,1d0,0d0,'u',0d0,boundary_matrix, &
+            boundary_rhs,error,robin=robin)
+        call require(error == '', '3D Robin face: '//error)
+        with_boundary = csr_to_dense(boundary_matrix)
+        dense = csr_to_dense(matrix)
+        call require(abs(with_boundary(1,1)-dense(1,1)-0.5d0) < 1d-12 &
+            .and. abs(with_boundary(1,2)-dense(1,2)-0.25d0) < 1d-12, &
+            '3D consistent Robin face matrix')
+        invalid = model
+        invalid%connectivity(2:3) = invalid%connectivity(3:2:-1)
+        call assemble_diffusion(invalid,1d0,0d0,'u',0d0,matrix,rhs,error)
+        call require(len(error) > 0, 'reject inverted tetrahedron')
+        invalid = model
+        invalid%coordinates = reshape([reshape(model%coordinates,[12]), &
+            0d0,0d0,-1d0],[3,5])
+        invalid%node_ids = [model%node_ids,5_int64]
+        invalid%cell_ids = [10_int64,20_int64,30_int64]
+        invalid%cell_types = [cell_tetrahedron,cell_triangle,cell_tetrahedron]
+        invalid%offsets = [1,5,8,12]
+        invalid%connectivity = [model%connectivity,1,3,2,5]
+        call assemble_diffusion(invalid,1d0,0d0,'u',0d0,matrix,rhs,error, &
+            neumann=natural)
+        call require(index(error,'exterior face') > 0, &
+            'reject interior triangular face')
+        tensor%value = reshape([1d0,0d0,0d0,1d0],[2,2])
+        source%value = 0d0
+        call assemble_diffusion_with_tensor(model,tensor,source,'u',0d0, &
+            matrix,rhs,error)
+        call require(index(error,'not supported in 3D') > 0, &
+            'reject planar tensor on spatial mesh')
+
+        patch%coordinates = reshape([0d0,0d0,0d0, 1d0,0d0,0d0, &
+            0d0,1d0,0d0, 0d0,0d0,1d0],[3,4])
+        patch%node_ids = [1_int64,2_int64,3_int64,4_int64]
+        patch%cell_ids = [10_int64,21_int64,22_int64,23_int64,24_int64]
+        patch%cell_types = [cell_tetrahedron,cell_triangle,cell_triangle, &
+            cell_triangle,cell_triangle]
+        patch%offsets = [1,5,8,11,14,17]
+        patch%connectivity = [1,2,3,4, 1,2,3, 1,4,2, 1,3,4, 2,3,4]
+        do i = 1, 4
+            flux%target_ids = [int(20+i,int64)]
+            select case (i)
+            case (1)
+                flux%flux = constant_boundary_value(-3d0)
+            case (2)
+                flux%flux = constant_boundary_value(-2d0)
+            case (3)
+                flux%flux = constant_boundary_value(-1d0)
+            case (4)
+                flux%flux = constant_boundary_value(6d0/sqrt(3d0))
+            end select
+            patch_flux(i) = flux
+        end do
+        call assemble_diffusion(patch,1d0,0d0,'u',0d0,matrix,rhs,error, &
+            neumann=patch_flux)
+        call require(error == '', 'assemble 3D Neumann patch: '//error)
+        call solve_diffusion_neumann(patch,matrix,rhs,solver,x,info,error)
+        call require(error == '', 'solve 3D Neumann patch: '//error)
+        call require(maxval(abs(x-[-1.5d0,-0.5d0,0.5d0,1.5d0])) &
+            < 1d-10, 'recover 3D affine solution from face fluxes')
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine square_mesh(n, model)
         !! Build a unit square with linear triangles and boundary line cells.
@@ -655,7 +1288,8 @@ contains
         deallocate(per_cell%values)
         call assemble_diffusion_with_tensor(model,per_cell,source, &
             'u',0d0,matrix,rhs,error)
-        call require(index(error,'allocated') > 0, 'reject missing cell tensors')
+        call require(index(error,'allocated') > 0, &
+            'reject missing cell tensors')
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_neumann_gauges()

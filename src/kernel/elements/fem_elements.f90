@@ -6,11 +6,11 @@ module fem_elements
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use autodiff_dual_numbers, only : dual, operator(+), operator(-), &
         operator(*), operator(/), assignment(=)
-    use fem_mesh, only : cell_dimension, cell_node_count, cell_line, cell_line3, &
-        cell_triangle, &
+    use fem_mesh, only : cell_dimension, cell_node_count, cell_line, &
+        cell_line3, cell_triangle, &
         cell_triangle6, cell_quadrilateral, cell_quadrilateral8, &
         cell_quadrilateral9, cell_tetrahedron, cell_tetrahedron10, &
-        cell_hexahedron, cell_wedge, cell_pyramid
+        cell_hexahedron, cell_hexahedron20, cell_wedge, cell_pyramid
     implicit none
     private
     public :: reference_element
@@ -85,7 +85,8 @@ contains
         case (cell_line, cell_line3, cell_triangle, cell_triangle6, &
             cell_quadrilateral, &
             cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron, &
-            cell_tetrahedron10, cell_hexahedron, cell_wedge, cell_pyramid)
+            cell_tetrahedron10, cell_hexahedron, cell_hexahedron20, &
+            cell_wedge, cell_pyramid)
             allocate(standard_element :: element)
             select type (element)
             type is (standard_element)
@@ -141,12 +142,19 @@ contains
                 0.5d0,0d0,0d0, 0.5d0,0.5d0,0d0, 0d0,0.5d0,0d0, &
                 0d0,0d0,0.5d0, 0.5d0,0d0,0.5d0, 0d0,0.5d0,0.5d0], &
                 [3,6])
-        case (cell_hexahedron)
-            nodes = reshape([ &
+        case (cell_hexahedron, cell_hexahedron20)
+            nodes(:,1:8) = reshape([ &
                 -1d0,-1d0,-1d0, 1d0,-1d0,-1d0, &
                 1d0,1d0,-1d0, -1d0,1d0,-1d0, &
                 -1d0,-1d0,1d0, 1d0,-1d0,1d0, &
                 1d0,1d0,1d0, -1d0,1d0,1d0], [3,8])
+            if (n == 20) nodes(:,9:20) = reshape([ &
+                0d0,-1d0,-1d0, 1d0,0d0,-1d0, &
+                0d0,1d0,-1d0, -1d0,0d0,-1d0, &
+                0d0,-1d0,1d0, 1d0,0d0,1d0, &
+                0d0,1d0,1d0, -1d0,0d0,1d0, &
+                -1d0,-1d0,0d0, 1d0,-1d0,0d0, &
+                1d0,1d0,0d0, -1d0,1d0,0d0], [3,12])
         case (cell_wedge)
             ! Wedge nodes follow the ordering used by the mesh I/O adapters.
             nodes = reshape([ &
@@ -321,6 +329,23 @@ contains
             do i = 1, 8
                 n(i) = 0.125d0*(1d0+hx(i)*r)*(1d0+hy(i)*s)*(1d0+hz(i)*t)
             end do
+        case (cell_hexahedron20)
+            do i = 1, 8
+                n(i) = 0.125d0*(1d0+hx(i)*r)*(1d0+hy(i)*s)* &
+                    (1d0+hz(i)*t)*(hx(i)*r+hy(i)*s+hz(i)*t-2d0)
+            end do
+            n(9)  = 0.25d0*(1d0-r*r)*(1d0-s)*(1d0-t)
+            n(10) = 0.25d0*(1d0+r)*(1d0-s*s)*(1d0-t)
+            n(11) = 0.25d0*(1d0-r*r)*(1d0+s)*(1d0-t)
+            n(12) = 0.25d0*(1d0-r)*(1d0-s*s)*(1d0-t)
+            n(13) = 0.25d0*(1d0-r*r)*(1d0-s)*(1d0+t)
+            n(14) = 0.25d0*(1d0+r)*(1d0-s*s)*(1d0+t)
+            n(15) = 0.25d0*(1d0-r*r)*(1d0+s)*(1d0+t)
+            n(16) = 0.25d0*(1d0-r)*(1d0-s*s)*(1d0+t)
+            n(17) = 0.25d0*(1d0-r)*(1d0-s)*(1d0-t*t)
+            n(18) = 0.25d0*(1d0+r)*(1d0-s)*(1d0-t*t)
+            n(19) = 0.25d0*(1d0+r)*(1d0+s)*(1d0-t*t)
+            n(20) = 0.25d0*(1d0-r)*(1d0+s)*(1d0-t*t)
         case (cell_wedge)
             l(1) = 1d0-r-s
             l(2) = s

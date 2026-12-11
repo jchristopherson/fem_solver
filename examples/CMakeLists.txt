@@ -4,6 +4,18 @@ add_executable(piecewise_diffusion piecewise_diffusion.f90)
 target_link_libraries(piecewise_diffusion PRIVATE ${PROJECT_NAME})
 add_executable(neumann_tensor_diffusion neumann_tensor_diffusion.f90)
 target_link_libraries(neumann_tensor_diffusion PRIVATE ${PROJECT_NAME})
+add_executable(tetrahedral_diffusion tetrahedral_diffusion.f90)
+target_link_libraries(tetrahedral_diffusion PRIVATE ${PROJECT_NAME})
+add_executable(quadratic_hexahedral_diffusion
+    quadratic_hexahedral_diffusion.f90)
+target_link_libraries(quadratic_hexahedral_diffusion PRIVATE ${PROJECT_NAME})
+
+# Keep executables with their runtime DLLs, away from older build-tree copies.
+set_target_properties(steady_diffusion piecewise_diffusion
+    neumann_tensor_diffusion tetrahedral_diffusion
+    quadratic_hexahedral_diffusion PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
+)
 
 if(BUILD_TESTING)
     add_test(NAME fem_steady_diffusion_example
@@ -12,8 +24,15 @@ if(BUILD_TESTING)
         COMMAND piecewise_diffusion piecewise_diffusion_example.vtu)
     add_test(NAME fem_neumann_tensor_diffusion_example
         COMMAND neumann_tensor_diffusion neumann_tensor_diffusion_example.vtu)
+    add_test(NAME fem_tetrahedral_diffusion_example
+        COMMAND tetrahedral_diffusion tetrahedral_diffusion_example.vtu)
+    add_test(NAME fem_quadratic_hexahedral_diffusion_example
+        COMMAND quadratic_hexahedral_diffusion
+        quadratic_hexahedral_diffusion_example.vtu)
     set_tests_properties(fem_steady_diffusion_example
         fem_piecewise_diffusion_example fem_neumann_tensor_diffusion_example
+        fem_tetrahedral_diffusion_example
+        fem_quadratic_hexahedral_diffusion_example
         PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
         ENVIRONMENT_MODIFICATION
@@ -22,6 +41,8 @@ if(BUILD_TESTING)
     if(TARGET arpack)
         set_property(TEST fem_steady_diffusion_example
             fem_piecewise_diffusion_example fem_neumann_tensor_diffusion_example
+            fem_tetrahedral_diffusion_example
+            fem_quadratic_hexahedral_diffusion_example
             APPEND PROPERTY
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:arpack>"

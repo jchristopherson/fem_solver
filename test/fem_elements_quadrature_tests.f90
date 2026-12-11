@@ -7,13 +7,14 @@ program fem_elements_quadrature_tests
         quadrature_rule, create_quadrature, cell_line, cell_line3, &
         cell_triangle, cell_triangle6, cell_quadrilateral, &
         cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron, &
-        cell_tetrahedron10, cell_hexahedron, cell_wedge, cell_pyramid, &
-        cell_point
+        cell_tetrahedron10, cell_hexahedron, cell_hexahedron20, &
+        cell_wedge, cell_pyramid, cell_point
     implicit none
-    integer, parameter :: kinds(12) = [cell_line, cell_line3, &
+    integer, parameter :: kinds(13) = [cell_line, cell_line3, &
         cell_triangle, cell_triangle6, &
         cell_quadrilateral, cell_quadrilateral8, cell_quadrilateral9, &
         cell_tetrahedron, cell_tetrahedron10, cell_hexahedron, &
+        cell_hexahedron20, &
         cell_wedge, cell_pyramid]
     integer :: i, j
 
@@ -68,6 +69,9 @@ contains
         case (cell_tetrahedron10)
             call require(all(abs(nodes(:,9)-[0.5d0,0d0,0.5d0]) < 1d-12), &
                 'tetrahedron edge ordering')
+        case (cell_hexahedron20)
+            call require(all(abs(nodes(:,17)-[-1d0,-1d0,0d0]) < 1d-12), &
+                'quadratic hexahedron vertical edge ordering')
         case (cell_wedge)
             call require(all(abs(nodes(:,2)-[0d0,1d0,-1d0]) < 1d-12), &
                 'wedge node ordering')
@@ -82,7 +86,7 @@ contains
             position = [0.23d0,-0.17d0]
         case (cell_tetrahedron, cell_tetrahedron10)
             position = [0.1d0,0.2d0,0.3d0]
-        case (cell_hexahedron)
+        case (cell_hexahedron, cell_hexahedron20)
             position = [0.2d0,-0.3d0,0.4d0]
         case (cell_wedge)
             position = [0.2d0,0.3d0,0.4d0]
@@ -99,7 +103,7 @@ contains
         select case (kind)
         case (cell_line3, cell_triangle6, cell_quadrilateral8, &
             cell_quadrilateral9, &
-            cell_tetrahedron10)
+            cell_tetrahedron10, cell_hexahedron20)
             interpolated = 0d0
             do i = 1, n
                 interpolated = interpolated + &
@@ -235,7 +239,7 @@ contains
         case (cell_tetrahedron, cell_tetrahedron10)
             value = gamma(real(a+1,real64))*gamma(real(b+1,real64))* &
                 gamma(real(c+1,real64))/gamma(real(a+b+c+4,real64))
-        case (cell_hexahedron)
+        case (cell_hexahedron, cell_hexahedron20)
             value = interval(a)*interval(b)*interval(c)
         case (cell_wedge)
             value = gamma(real(a+1,real64))*gamma(real(b+1,real64))/ &

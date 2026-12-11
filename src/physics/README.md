@@ -6,12 +6,16 @@
 $-\nabla\cdot(k\nabla u)=f$ for a constant positive isotropic conductivity
 $k$ and constant source $f$. `assemble_diffusion_with_fields` accepts
 spatially varying, time-dependent, or per-cell scalar data for both $k$ and
-$f$. Both entry points use one nodal DOF per mesh node and linear
-triangles in the global XY plane with counterclockwise connectivity and
-exactly zero z coordinates. It rejects inverted or numerically singular
-triangles, unused nodes, and cells other than linear triangles, linear lines,
-and points. Lines and points do not contribute unless a line is targeted by
-a natural boundary condition.
+$f$. Both entry points use one nodal DOF per mesh node. Planar meshes support
+3- and 6-node triangles and 4-, 8-, and 9-node quadrilaterals in the global
+XY plane, with exactly zero z coordinates. Spatial meshes support 4- and
+10-node tetrahedra and 8- and 20-node hexahedra. Planar meshes may also
+contain point and 2- or 3-node line cells; spatial meshes may contain points,
+lines, 3- or 6-node triangle faces, and 4- or 8-node quadrilateral faces.
+The routines reject unused nodes, unsupported cells, and mappings that are
+inverted or numerically singular at an integration point. Higher-order
+geometry is isoparametric, and validity between sampled points is the
+caller's responsibility.
 
 For imported Gmsh meshes, kernel physical groups can supply boundary cell
 IDs or Dirichlet node IDs via `collect_physical_group`; see the kernel mesh
@@ -25,7 +29,7 @@ implementation for each of conductivity and source. `constant_diffusion_data`
 stores a constant. `cell_diffusion_data%values` stores one value per
 **mesh cell array position**, not per external cell ID. Positions of point
 and line cells still count, even though their values are never evaluated;
-entries through every triangle's position must exist. This allows different
+entries through every volume cell's position must exist. This allows different
 materials on adjacent cells without interpolation across their shared edge.
 Material discontinuities must align with cell boundaries.
 
@@ -82,12 +86,14 @@ Pass an instance of `conductivity_data` as the conductivity argument and,
 for example, `constant_diffusion_data(0d0)` as the source argument to
 `assemble_diffusion_with_fields`. The data must remain valid during assembly.
 
-Volume quadrature defaults to degree 2; `volume_degree` may be set from 2
-to 13. For linear triangles, this integrates a linear source and a linear
-conductivity exactly. Higher-order or nonpolynomial data may need a higher
-degree, and nonpolynomial quadrature remains approximate. For the original
-constant entry point, the existing constant-coefficient integration is
-unchanged.
+For field-based assembly, volume quadrature defaults to degree 2 for linear
+cells and degree 4 for quadratic cells. `volume_degree` may be set from 2 to
+13, with a minimum of 4 for quadratic cells. Constant-coefficient
+assembly uses degree 1 for linear triangles and tetrahedra, degree 2 for
+bilinear quadrilaterals and trilinear hexahedra, and degree 4 for quadratic
+cells. Distorted or curved isoparametric mappings can make the integrands
+nonpolynomial, so quadrature is approximate even for constant data; increase
+the field-based `volume_degree` when needed.
 
 For anisotropic planar diffusion, `assemble_diffusion_with_tensor` accepts a
 `tensor_diffusion_data` conductivity and the same scalar source data.
@@ -103,23 +109,36 @@ quadrature accuracy between sampled points remain the caller's responsibility.
 The PDE is $-\nabla\cdot(K\nabla u)=f$, and its natural quantity is
 $q=n\cdot(K\nabla u)$.
 
+For 3D meshes use `assemble_diffusion_with_tensor_3d` and
+`tensor_diffusion_data_3d`. Its supplied implementations are
+`constant_tensor_diffusion_data_3d` and `cell_tensor_diffusion_data_3d`,
+whose tensors have shapes `(3,3)` and `(3,3,n)`, respectively, in global
+XYZ coordinates. Custom implementations receive the same point, time, cell
+index and ID as the planar tensor interface. The same finiteness, symmetry
+and positive-definiteness requirements apply at sampled points. The existing
+`(2,2)` tensor interface is planar-only; a mismatched mesh is rejected.
+
 The outward natural quantity is **$q=n\cdot(k\nabla u)$**, not the outward
 physical flux $-n\cdot(k\nabla u)$. A Neumann condition adds
 $\int_{\Gamma}qv\,ds$ to the right-hand side. Robin data $a u+b q=g$
 adds $\int_{\Gamma}(a/b)uv\,ds$ to the matrix and
 $\int_{\Gamma}(g/b)v\,ds$ to the right-hand side. The evaluated $b$ must
 be nonzero, and all values and ratios must be finite. Boundary data may
-vary with position and the supplied evaluation time. Line quadrature defaults
-to degree 2; specify `boundary_degree` from 2 to 13 as needed for varying
-data. Quadrature of nonpolynomial data is approximate.
+vary with position and the supplied evaluation time. Boundary quadrature
+defaults to degree 2, or degree 4 for quadratic cells. Specify
+`boundary_degree` from 2 to 13; targeted quadratic edges or faces require 4.
+Quadrature of curved geometry and nonpolynomial data is approximate.
 
-Natural conditions target explicit `mesh%cell_ids` for linear line cells
-whose endpoints form an edge of exactly one triangle. Repeated IDs within
-one condition are deduplicated; multiple descriptions or different line
-cells targeting the same geometric edge are rejected. Missing, ambiguous,
-interior and non-line targets are errors. Field names must match the supplied
-name and the scalar component must be 1. Unspecified boundary edges carry
-zero natural flux. Gmsh physical groups are not used to select boundaries.
+Natural conditions target explicit `mesh%cell_ids` for line cells on an
+exterior planar edge, or triangle/quadrilateral cells on an exterior solid
+face. The target must match the volume cell's full edge connectivity, including
+the midpoint of a quadratic edge or every edge of a quadratic face. Adjacent
+cells must agree on shared edge or face midpoint nodes; nonconforming
+connections are rejected. Repeated IDs within one condition are deduplicated;
+overlapping descriptions or distinct
+boundary cells on the same edge or face are rejected. Missing, ambiguous,
+interior and wrong-type targets are errors. Field names must match and the
+scalar component must be 1. Unspecified boundaries carry zero natural flux.
 
 The assembly routines return the unmodified matrix and RHS; use the kernel's
 `collect_dirichlet_dofs` and `apply_dirichlet_dofs` to impose essential
@@ -130,7 +149,10 @@ For an unconstrained **pure-Neumann** system, call
 `solve_diffusion_neumann` with the original matrix and RHS and a kernel
 linear solver. It checks load compatibility separately on each connected
 component, temporarily pins one node per component, and by default shifts
-each solution to zero **area-weighted finite-element mean**. To override
+each solution to zero **area- or volume-weighted finite-element mean**. The
+mean uses degree-1 integration for linear simplices and degree-6 integration
+for other cells, which may be approximate for curved geometry. Quadratic
+shape-function weights may be zero or negative. To override
 the default, pass both `gauge_node_ids` and `gauge_values`, with exactly one
 unique node ID per component. The routine checks for the constant nullspace
 and rejects cross-component matrix couplings; it is not intended for systems
@@ -152,3 +174,11 @@ source, checks the exact interface solution, and writes a VTU file.
 The [Neumann tensor example](../../examples/neumann_tensor_diffusion.f90)
 demonstrates anisotropic conductivity, compatible natural boundary fluxes,
 and the default zero-mean gauge.
+
+The [tetrahedral example](../../examples/tetrahedral_diffusion.f90) assembles
+an anisotropic 3D pure-Neumann problem using triangular boundary faces,
+checks its exact solution, and writes a VTU file.
+
+The [quadratic hexahedral example](../../examples/quadratic_hexahedral_diffusion.f90)
+uses a 20-node cube and an 8-node boundary face to recover a quadratic
+manufactured solution.

@@ -11,9 +11,10 @@ dependency.
 
 The reader supports linear point, line, triangle, quadrilateral, tetrahedron,
 hexahedron, wedge, and pyramid cells, plus quadratic lines, triangles, 8- and
-9-node quadrilaterals, and 10-node tetrahedra, including mixed-dimensional
-meshes. Other higher-order cells, binary files and parametric nodes are
-reported as errors. Nodes must precede elements. Physical names and entity
+9-node quadrilaterals, 10-node tetrahedra, and 20-node hexahedra, including
+mixed-dimensional meshes. Other higher-order cells, binary files and
+parametric nodes are reported as errors. Nodes must precede elements. Physical
+names and entity
 physical tags are retained, including overlapping, unnamed and empty
 groups; other unrecognized MSH sections are ignored. Original node and
 element tags are retained.
@@ -113,9 +114,9 @@ enforcement.
 
 `create_element` constructs a polymorphic `reference_element` for each
 currently supported 1D, 2D and 3D mesh topology: 2- and 3-node lines,
-3- and 6-node triangles, 4-,
-8-, and 9-node quadrilaterals, 4- and 10-node tetrahedra, 8-node hexahedra,
-6-node wedges, and 5-node pyramids. The abstract type can be extended for
+3- and 6-node triangles, 4-, 8-, and 9-node quadrilaterals, 4- and 10-node
+tetrahedra, 8- and 20-node hexahedra, 6-node wedges, and 5-node pyramids. The
+abstract type can be extended for
 other element families. `reference_nodes` returns coordinates in mesh
 connectivity order. `evaluate` returns shape values and, optionally,
 derivatives with respect to reference coordinates. Derivatives use the
@@ -124,6 +125,9 @@ autodiff dependency.
 Lines use $[-1,1]$ with endpoints followed by the midpoint for a 3-node line.
 The reference triangle and tetrahedron have nonnegative coordinates whose sum
 is at most one. Quadrilaterals and hexahedra use $[-1,1]$ in each coordinate.
+The 20-node hexahedron uses VTK ordering: eight corners, four bottom edges,
+four top edges, then four vertical edges. It uses quadratic serendipity
+interpolation, without face-center or interior nodes.
 The wedge uses the reference triangle times $[-1,1]$; its first three nodes
 are $(0,0,-1)$, $(0,1,-1)$, $(1,0,-1)$, matching the kernel's mesh
 ordering. The pyramid uses $0 \le z \le 1$ and
@@ -160,7 +164,7 @@ call element%evaluate(rule%points(:,1), values, error, gradients)
 if (len(error) /= 0) error stop error
 ```
 
-### Planar physical mapping
+### Physical mapping
 
 `map_gradients_2d` maps reference derivatives of a partition-of-unity
 interpolation to physical XY derivatives. It takes coordinates with shape
@@ -170,6 +174,10 @@ The caller selects the reference point and performs quadrature. The routine
 rejects nonfinite inputs, inconsistent dimensions, inverted or numerically
 singular mappings, and unrepresentable outputs. It does not map surfaces
 embedded in 3D or apply any axisymmetric measure.
+
+`map_gradients_3d` provides the corresponding mapping for solid cells, with
+coordinate shape `(3, node_count)` and gradient shape `(node_count, 3)`.
+It validates positive orientation and nonsingularity at the supplied point.
 
 ## Assembly
 

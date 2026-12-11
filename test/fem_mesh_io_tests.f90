@@ -5,7 +5,8 @@ program fem_mesh_io_tests
     use fem_kernel, only : mesh, nodal_field, mesh_reader, mesh_writer, &
         gmsh_reader, vtu_writer, csv_writer, cell_triangle, cell_tetrahedron, &
         cell_triangle6, cell_tetrahedron10, cell_wedge, cell_line3, &
-        cell_quadrilateral8, cell_quadrilateral9, collect_physical_group
+        cell_quadrilateral8, cell_quadrilateral9, cell_hexahedron20, &
+        collect_physical_group
     implicit none
     type(mesh) :: data, invalid
     type(nodal_field) :: fields(1)
@@ -103,23 +104,25 @@ program fem_mesh_io_tests
     call require(error == '', 'read higher-order mesh: ' // error)
     call require(all(invalid%cell_types == &
         [cell_triangle6, cell_tetrahedron10, cell_wedge, cell_line3, &
-        cell_quadrilateral8, cell_quadrilateral9]), &
+        cell_quadrilateral8, cell_quadrilateral9, cell_hexahedron20]), &
         'higher-order and wedge cell types')
-    call require(all(invalid%offsets == [1, 7, 17, 23, 26, 34, 43]), &
+    call require(all(invalid%offsets == [1, 7, 17, 23, 26, 34, 43, 63]), &
         'higher-order offsets')
     call require(all(invalid%connectivity == &
         [1,2,3,4,5,6, 1,2,3,4,5,6,7,8,10,9, 1,3,2,4,6,5, &
-        1,2,3, 1,2,3,4,5,6,7,8, 1,2,3,4,5,6,7,8,9]), &
-        'higher-order tetrahedron and wedge node ordering')
+        1,2,3, 1,2,3,4,5,6,7,8, 1,2,3,4,5,6,7,8,9, &
+        1,2,3,4,5,6,7,8,9,12,14,10,17,19,20,18,11,13,15,16]), &
+        'higher-order tetrahedron, wedge and hexahedron node ordering')
     deallocate(writer)
     allocate(vtu_writer :: writer)
     call writer%write('quadratic.vtu', invalid, error)
     call require(error == '', 'write higher-order VTU: ' // error)
     call expect_vtu_array('connectivity', &
         [0,1,2,3,4,5, 0,1,2,3,4,5,6,7,9,8, 0,2,1,3,5,4, &
-        0,1,2, 0,1,2,3,4,5,6,7, 0,1,2,3,4,5,6,7,8])
-    call expect_vtu_array('offsets', [6, 16, 22, 25, 33, 42])
-    call expect_vtu_array('types', [22, 24, 13, 21, 23, 28])
+        0,1,2, 0,1,2,3,4,5,6,7, 0,1,2,3,4,5,6,7,8, &
+        0,1,2,3,4,5,6,7,8,11,13,9,16,18,19,17,10,12,14,15])
+    call expect_vtu_array('offsets', [6, 16, 22, 25, 33, 42, 62])
+    call expect_vtu_array('types', [22, 24, 13, 21, 23, 28, 25])
 
     call collect_physical_group(data, 1, group_cells, group_nodes, error, &
         tag=1_int64)
@@ -211,20 +214,23 @@ contains
         integer :: u, i
         open(newunit=u, file=filename, status='replace', action='write')
         write(u, '(a)') '$MeshFormat', '4.1 0 8', '$EndMeshFormat', &
-            '$Nodes', '1 10 1 10', '3 1 0 10'
-        do i = 1, 10
+            '$Nodes', '1 20 1 20', '3 1 0 20'
+        do i = 1, 20
             write(u, '(i0)') i
         end do
-        do i = 1, 10
+        do i = 1, 20
             write(u, '(i0,a)') i, ' 0 0'
         end do
-        write(u, '(a)') '$EndNodes', '$Elements', '6 6 1 6', &
+        write(u, '(a)') '$EndNodes', '$Elements', '7 7 1 7', &
             '2 1 9 1', '1 1 2 3 4 5 6', &
             '3 1 11 1', '2 1 2 3 4 5 6 7 8 9 10', &
             '3 1 6 1', '3 1 2 3 4 5 6', &
             '1 1 8 1', '4 1 2 3', &
             '2 1 16 1', '5 1 2 3 4 5 6 7 8', &
-            '2 1 10 1', '6 1 2 3 4 5 6 7 8 9', '$EndElements'
+            '2 1 10 1', '6 1 2 3 4 5 6 7 8 9', &
+            '3 1 17 1', &
+            '7 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20', &
+            '$EndElements'
         close(u)
     end subroutine
 

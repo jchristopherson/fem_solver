@@ -8,7 +8,7 @@ module fem_gmsh
         cell_point, cell_line, cell_triangle, cell_quadrilateral, &
         cell_tetrahedron, cell_hexahedron, cell_wedge, cell_pyramid, &
         cell_line3, cell_triangle6, cell_quadrilateral8, &
-        cell_quadrilateral9, cell_tetrahedron10
+        cell_quadrilateral9, cell_tetrahedron10, cell_hexahedron20
     use fem_mesh_io, only : mesh_reader
     implicit none
     private
@@ -55,7 +55,7 @@ contains
         integer, allocatable, dimension(:) :: element_entities
         type(gmsh_entity), allocatable, dimension(:) :: entities
         type(physical_group), allocatable, dimension(:) :: names
-        integer(int64) :: low, high, tag, node_tags(10)
+        integer(int64) :: low, high, tag, node_tags(20)
         real(real64) :: version
         logical :: have_nodes, have_cells
 
@@ -199,14 +199,14 @@ contains
                         exit parse
                     end if
                     if (blocks < 0 .or. total < 0 .or. &
-                        10_int64 * int(total, int64) + 1 > &
+                        20_int64 * int(total, int64) + 1 > &
                         int(huge(total), int64)) then
                         error = 'Invalid Gmsh element counts'
                         exit parse
                     end if
                     allocate(tmp%cell_ids(total), tmp%cell_types(total))
                     allocate(element_dimensions(total), element_entities(total))
-                    allocate(tmp%offsets(total + 1), work(10 * total))
+                    allocate(tmp%offsets(total + 1), work(20 * total))
                     allocate(element_table(max(1, 2 * total + 1)))
                     element_table = 0
                     eused = 0
@@ -639,6 +639,8 @@ contains
             cell = cell_tetrahedron10
         case (16)
             cell = cell_quadrilateral8
+        case (17)
+            cell = cell_hexahedron20
         case default
             cell = 0
         end select
@@ -649,11 +651,14 @@ contains
         integer, intent(in) :: gmsh_type
         integer, intent(in) :: position
         integer, parameter :: wedge_order(6) = [1, 3, 2, 4, 6, 5]
+        integer, parameter :: hex_order(20) = [1,2,3,4,5,6,7,8, &
+            9,12,14,10,17,19,20,18,11,13,15,16]
         source = position
-        ! The wedge face orientation and the last two tetrahedral edge nodes
-        ! differ between Gmsh and the kernel convention.
+        ! Wedge corners and quadratic tetrahedral and hexahedral edge nodes
+        ! differ between Gmsh and the kernel's VTK-compatible convention.
         if (gmsh_type == 6) source = wedge_order(position)
         if (gmsh_type == 11 .and. position == 9) source = 10
         if (gmsh_type == 11 .and. position == 10) source = 9
+        if (gmsh_type == 17) source = hex_order(position)
     end function
 end module

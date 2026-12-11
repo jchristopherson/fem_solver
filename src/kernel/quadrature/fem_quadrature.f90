@@ -6,7 +6,8 @@ module fem_quadrature
     use fem_mesh, only : cell_dimension, cell_line, cell_line3, &
         cell_triangle, cell_triangle6, cell_quadrilateral, &
         cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron, &
-        cell_tetrahedron10, cell_hexahedron, cell_wedge, cell_pyramid
+        cell_tetrahedron10, cell_hexahedron, cell_hexahedron20, &
+        cell_wedge, cell_pyramid
     implicit none
     private
     public :: quadrature_rule
@@ -47,7 +48,8 @@ contains
         end if
         select case (kind)
         case (cell_line, cell_line3, cell_quadrilateral, &
-            cell_quadrilateral8, cell_quadrilateral9, cell_hexahedron)
+            cell_quadrilateral8, cell_quadrilateral9, cell_hexahedron, &
+            cell_hexahedron20)
             n = (degree + 2) / 2
         case (cell_triangle, cell_triangle6, cell_wedge)
             n = (degree + 3) / 2
