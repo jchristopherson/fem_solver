@@ -30,11 +30,20 @@ module fem_diffusion
     public :: tensor_diffusion_data_3d
     public :: constant_tensor_diffusion_data_3d
     public :: cell_tensor_diffusion_data_3d
+    public :: nonlinear_diffusion_data
+    public :: assemble_nonlinear_diffusion
+    public :: assemble_diffusion_capacity
 
     type, abstract :: scalar_diffusion_data
         !! Extend to supply conductivity or source data at a quadrature point.
     contains
         procedure(evaluate_diffusion_data), deferred :: evaluate
+    end type
+
+    type, abstract :: nonlinear_diffusion_data
+        !! Memoryless scalar conductivity and its derivative with respect to u.
+    contains
+        procedure(evaluate_nonlinear_data), deferred :: evaluate
     end type
 
     type, extends(scalar_diffusion_data) :: constant_diffusion_data
@@ -99,6 +108,29 @@ module fem_diffusion
     end type
 
     abstract interface
+        subroutine evaluate_nonlinear_data(this, position, time, cell_index, &
+            cell_id, state, value, derivative, error)
+            !! Evaluate conductivity and its state derivative without mutation.
+            import :: nonlinear_diffusion_data, real64, int64
+            class(nonlinear_diffusion_data), intent(in) :: this
+                !! Conductivity implementation.
+            real(real64), intent(in) :: position(3)
+                !! Physical quadrature point.
+            real(real64), intent(in) :: time
+                !! Evaluation time.
+            integer, intent(in) :: cell_index
+                !! One-based mesh cell position.
+            integer(int64), intent(in) :: cell_id
+                !! External cell identifier.
+            real(real64), intent(in) :: state
+                !! Interpolated solution at the quadrature point.
+            real(real64), intent(out) :: value
+                !! Positive conductivity on success.
+            real(real64), intent(out) :: derivative
+                !! Derivative of conductivity with respect to state.
+            character(:), allocatable, intent(out) :: error
+                !! Allocated empty string on success, diagnostic otherwise.
+        end subroutine
         subroutine evaluate_diffusion_data(this, position, time, cell_index, &
             cell_id, value, error)
             !! Evaluate data without modifying the mesh or committed state.
@@ -472,9 +504,75 @@ contains
             volume_degree,.false.,tensor_3d=conductivity)
     end subroutine
 ! ------------------------------------------------------------------------------
+    subroutine assemble_nonlinear_diffusion(model, conductivity, source, &
+        state, field_name, time, tangent, residual, error, neumann, robin, &
+        boundary_degree, volume_degree)
+        !! Assemble the full residual and consistent tangent for -div(k(u)
+        !! grad u) = source. Essential constraints are not applied. The mesh,
+        !! boundary, quadrature and failure contracts match field assembly.
+        type(mesh), intent(in) :: model
+            !! Supported planar or spatial mesh.
+        class(nonlinear_diffusion_data), intent(in) :: conductivity
+            !! Memoryless scalar conductivity and its state derivative.
+        class(scalar_diffusion_data), intent(in) :: source
+            !! Finite state-independent source data.
+        real(real64), intent(in), dimension(:) :: state
+            !! Finite nodal values in mesh node order.
+        character(*), intent(in) :: field_name
+            !! Nonempty scalar field name.
+        real(real64), intent(in) :: time
+            !! Finite data evaluation time.
+        type(csr_matrix), intent(out) :: tangent
+            !! Full residual Jacobian, empty on failure.
+        real(real64), allocatable, intent(out), dimension(:) :: residual
+            !! Full residual, including reactions; unallocated on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(neumann_condition), optional, intent(in), dimension(:) :: neumann
+            !! Applied natural flux descriptions.
+        type(robin_condition), optional, intent(in), dimension(:) :: robin
+            !! Robin boundary descriptions.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree; see assemble_diffusion.
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree; see assemble_diffusion_with_fields.
+        type(constant_diffusion_data) :: unused_scalar
+
+        call assemble_diffusion_core(model,unused_scalar,source,field_name, &
+            time,tangent,residual,error,neumann,robin,boundary_degree, &
+            volume_degree,.false.,nonlinear=conductivity,state=state)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine assemble_diffusion_capacity(model, capacity, time, matrix, &
+        error, volume_degree)
+        !! Assemble the consistent capacity matrix integral(c*N_i*N_j).
+        !! Mesh validation and supported cells match field-based diffusion.
+        !! No essential constraints are applied. The matrix is empty on error.
+        type(mesh), intent(in) :: model
+            !! Supported planar or spatial diffusion mesh.
+        class(scalar_diffusion_data), intent(in) :: capacity
+            !! Positive finite storage coefficient at each quadrature point.
+        real(real64), intent(in) :: time
+            !! Finite time passed to the coefficient evaluator.
+        type(csr_matrix), intent(out) :: matrix
+            !! Consistent square CSR capacity matrix, empty on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        integer, optional, intent(in) :: volume_degree
+            !! Integration degree from 2 to 13, at least 4 for quadratic
+            !! cells. Defaults to 2 for linear and 4 for quadratic cells.
+        type(constant_diffusion_data) :: unused_data
+        real(real64), allocatable :: unused_rhs(:)
+
+        call assemble_diffusion_core(model,unused_data,unused_data,'capacity', &
+            time,matrix,unused_rhs,error,volume_degree=volume_degree, &
+            constant_input=.false.,capacity=capacity)
+    end subroutine
+! ------------------------------------------------------------------------------
     subroutine assemble_diffusion_core(model, conductivity, source, &
         field_name, time, matrix, rhs, error, neumann, robin, &
-        boundary_degree, volume_degree, constant_input, tensor, tensor_3d)
+        boundary_degree, volume_degree, constant_input, tensor, tensor_3d, &
+        nonlinear, state, capacity)
         !! Assemble shared volume and natural-boundary contributions.
         type(mesh), intent(in) :: model
             !! Valid planar or spatial mesh and lower-dimensional cells.
@@ -506,6 +604,12 @@ contains
             !! Tensor conductivity; when present, scalar conductivity is unused.
         class(tensor_diffusion_data_3d), optional, intent(in) :: tensor_3d
             !! XYZ tensor conductivity for a spatial mesh.
+        class(nonlinear_diffusion_data), optional, intent(in) :: nonlinear
+            !! Memoryless nonlinear scalar conductivity.
+        real(real64), optional, intent(in), dimension(:) :: state
+            !! Nodal trial state, present with NONLINEAR.
+        class(scalar_diffusion_data), optional, intent(in) :: capacity
+            !! When present, assemble a consistent capacity matrix instead.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         class(reference_element), allocatable :: element, line
@@ -525,7 +629,9 @@ contains
         logical, allocatable, dimension(:) :: used
         real(real64), allocatable, dimension(:,:) :: scaled_gradients
         real(real64) :: det, position(3)
-        real(real64) :: conductivity_value, source_value, weight
+        real(real64) :: conductivity_value, source_value, weight, derivative
+        real(real64) :: capacity_value
+        real(real64) :: trial_value, trial_gradient(3), gradient_product
         real(real64) :: tensor_value(2,2), scaled(2,2), tensor_xyz(3,3)
         real(real64) :: tensor_scale, offdiag
         integer :: i, j, p, k, cell, first, nodes(20), nvolume, nt, edge_size
@@ -546,6 +652,20 @@ contains
 
         call model%validate(error)
         if (len(error) /= 0) return
+        if (present(nonlinear)) then
+            if (.not. present(state)) then
+                error = 'Nonlinear diffusion requires a trial state'
+                return
+            end if
+            if (size(state) /= size(model%node_ids)) then
+                error = 'Nonlinear state must have one value per node'
+                return
+            end if
+            if (.not. all(ieee_is_finite(state))) then
+                error = 'Nonlinear state must be finite'
+                return
+            end if
+        end if
         if (.not. ieee_is_finite(time)) then
             error = 'Diffusion evaluation time must be finite'
             return
@@ -831,6 +951,30 @@ contains
                     error = 'Diffusion integration weight is not representable'
                     return
                 end if
+                if (present(capacity)) then
+                    position = matmul(model%coordinates(:,dofs), &
+                        volume_values(:,p))
+                    if (.not. all(ieee_is_finite(position))) then
+                        error = 'Volume quadrature position is not finite'
+                        return
+                    end if
+                    call evaluate_volume_data(capacity, 'Capacity', &
+                        capacity_value)
+                    if (len(error) /= 0) return
+                    if (capacity_value <= 0d0) then
+                        error = 'Capacity must be positive on cell ' // &
+                            trim(cell_text)
+                        return
+                    end if
+                    do j = 1, nn
+                        do i = 1, nn
+                            local_matrix(i,j) = local_matrix(i,j) + &
+                                ((weight*volume_values(i,p))* &
+                                volume_values(j,p))*capacity_value
+                        end do
+                    end do
+                    cycle
+                end if
                 ! Scale before dot products to avoid squaring huge gradients.
                 scaled_gradients = sqrt(weight)*physical_grad
                 if (.not. constant_input) then
@@ -846,6 +990,40 @@ contains
                     else if (present(tensor_3d)) then
                         call evaluate_tensor_3d()
                         if (len(error) /= 0) return
+                    else if (present(nonlinear)) then
+                        trial_value = dot_product(state(dofs), &
+                            volume_values(:,p))
+                        if (.not. ieee_is_finite(trial_value)) then
+                            error = 'Nonlinear state interpolation is nonfinite'
+                            return
+                        end if
+                        call nonlinear%evaluate(position,time,cell, &
+                            model%cell_ids(cell),trial_value, &
+                            conductivity_value,derivative,data_error)
+                        write(cell_text, '(i0)') model%cell_ids(cell)
+                        if (.not. allocated(data_error)) then
+                            error = 'Nonlinear conductivity did not return ' &
+                                // 'an error status on cell '//trim(cell_text)
+                            return
+                        else if (len(data_error) /= 0) then
+                            error = 'Nonlinear conductivity failed on cell ' &
+                                // trim(cell_text)//': '//data_error
+                            return
+                        end if
+                        if (.not. ieee_is_finite(conductivity_value) .or. &
+                            conductivity_value <= 0d0 .or. &
+                            .not. ieee_is_finite(derivative)) then
+                            error = 'Invalid nonlinear conductivity on cell ' &
+                                // trim(cell_text)
+                            return
+                        end if
+                        trial_gradient = 0d0
+                        trial_gradient(:size(physical_grad,2)) = &
+                            matmul(transpose(physical_grad),state(dofs))
+                        if (.not. all(ieee_is_finite(trial_gradient))) then
+                            error = 'Nonlinear state gradient is nonfinite'
+                            return
+                        end if
                     else
                         call evaluate_volume_data(conductivity, &
                             'Conductivity', conductivity_value)
@@ -875,9 +1053,25 @@ contains
                             local_matrix(i,j) = local_matrix(i,j) + &
                                 conductivity_value*dot_product( &
                                 scaled_gradients(i,:),scaled_gradients(j,:))
+                            if (present(nonlinear)) then
+                                gradient_product = dot_product( &
+                                    physical_grad(i,:), &
+                                    trial_gradient(:size(physical_grad,2)))
+                                local_matrix(i,j) = local_matrix(i,j) + &
+                                    weight*derivative*gradient_product* &
+                                    volume_values(j,p)
+                            end if
                         end if
                     end do
                 end do
+                if (present(nonlinear)) then
+                    do i = 1, nn
+                        local_rhs(i) = local_rhs(i) - &
+                            weight*conductivity_value*dot_product( &
+                            physical_grad(i,:), &
+                            trial_gradient(:size(physical_grad,2)))
+                    end do
+                end if
             end do
             if (.not. all(ieee_is_finite(local_matrix)) .or. &
                 .not. all(ieee_is_finite(local_rhs))) then
@@ -912,6 +1106,7 @@ contains
             end do
         end if
         call assembler%finalize(matrix, rhs, error)
+        if (len(error) == 0 .and. present(nonlinear)) rhs = -rhs
     contains
 ! ------------------------------------------------------------------------------
         subroutine evaluate_tensor()
@@ -1266,6 +1461,8 @@ contains
                 end do
                 call map%cell_dofs(edge, dofs, error)
                 if (len(error) /= 0) return
+                if (present(nonlinear)) &
+                    edge_rhs = edge_rhs-matmul(edge_matrix,state(dofs))
                 call assembler%add(dofs, error, edge_matrix, edge_rhs)
                 if (len(error) /= 0) return
             end do
@@ -1405,6 +1602,8 @@ contains
                 end do
                 call map%cell_dofs(face, dofs, error)
                 if (len(error) /= 0) return
+                if (present(nonlinear)) &
+                    face_rhs = face_rhs-matmul(face_matrix,state(dofs))
                 call assembler%add(dofs, error, face_matrix, face_rhs)
                 if (len(error) /= 0) return
             end do

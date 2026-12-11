@@ -145,6 +145,37 @@ The assembly routines return the unmodified matrix and RHS; use the kernel's
 conditions and a kernel linear solver to solve. Assembly does not impose
 constraints or update material state.
 
+### Capacity matrix
+
+`assemble_diffusion_capacity` assembles the consistent matrix
+$M_{ij}=\int_\Omega cN_iN_j\,d\Omega$ for a transient diffusion formulation.
+Pass a `scalar_diffusion_data` coefficient and an evaluation time. Its
+sampled values must be finite and positive. The mesh and coefficient rules
+match field-based diffusion assembly; no essential constraints are applied.
+`volume_degree` defaults to 2 for linear cells and 4 for quadratic cells and
+may be increased to 13. As with other isoparametric integrals, variable
+coefficients or distorted geometry can require higher quadrature degrees.
+This routine assembles the matrix only; it does not integrate in time.
+
+### State-dependent scalar conductivity
+
+`assemble_nonlinear_diffusion` assembles the full residual and consistent
+tangent for $-\nabla\cdot(k(u)\nabla u)=f$. Extend
+`nonlinear_diffusion_data` to evaluate a positive finite scalar conductivity
+and its finite derivative $dk/du$ at the interpolated trial state and
+quadrature point. Evaluators also receive position, time, cell position and
+external cell ID; return an allocated empty error string on success or a
+diagnostic on failure. Evaluation must not commit material state.
+
+The source and boundary data are state-independent and use the same
+interfaces and quadrature rules as field-based assembly. The residual
+includes Neumann and Robin contributions and retains constrained-node
+reactions; no essential constraints are applied. The tangent contains the
+$dk/du$ contribution and is generally nonsymmetric. Extend the kernel's
+`nonlinear_problem` to call this assembly routine when using `newton_solver`.
+History-dependent materials and nonlinear tensor conductivity are not yet
+supported.
+
 For an unconstrained **pure-Neumann** system, call
 `solve_diffusion_neumann` with the original matrix and RHS and a kernel
 linear solver. It checks load compatibility separately on each connected

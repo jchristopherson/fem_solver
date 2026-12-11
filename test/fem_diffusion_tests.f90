@@ -3,8 +3,12 @@
 module diffusion_test_values
     !! Test boundary data for spatial, temporal and quadratic fields.
     use iso_fortran_env, only : real64, int64
-    use fem_kernel, only : boundary_value
-    use fem_physics, only : scalar_diffusion_data, tensor_diffusion_data
+    use fem_kernel, only : boundary_value, mesh, nonlinear_problem, &
+        nonlinear_ok, nonlinear_error
+    use linalg_sparse, only : csr_matrix
+    use fem_physics, only : scalar_diffusion_data, tensor_diffusion_data, &
+        nonlinear_diffusion_data, constant_diffusion_data, &
+        assemble_nonlinear_diffusion
     implicit none
     type, extends(boundary_value) :: test_value
         !! Affine data or the manufactured field x*(1-x).
@@ -40,7 +44,94 @@ module diffusion_test_values
     contains
         procedure :: evaluate => evaluate_spatial_value
     end type
+    type, extends(nonlinear_diffusion_data) :: nonlinear_conductivity
+        !! Test conductivity k(u) = 2 + scale*u.
+        real(real64) :: scale = 1d0
+            !! Coefficient of the state.
+        logical :: fail = .false.
+            !! Report a material evaluation failure.
+    contains
+        procedure :: evaluate => evaluate_nonlinear_conductivity
+    end type
+    type, extends(nonlinear_problem) :: diffusion_problem
+        !! Test adapter from diffusion assembly to the kernel Newton solver.
+        type(mesh) :: model
+            !! Diffusion mesh.
+        type(nonlinear_conductivity) :: material
+            !! Test conductivity.
+        type(constant_diffusion_data) :: source
+            !! Constant source.
+    contains
+        procedure :: residual => diffusion_residual
+        procedure :: tangent => diffusion_tangent
+    end type
 contains
+    subroutine diffusion_residual(this, x, residual, status, error)
+        !! Assemble the full residual at the trial state.
+        class(diffusion_problem), intent(inout) :: this
+            !! Test problem context.
+        real(real64), intent(in) :: x(:)
+            !! Trial state.
+        real(real64), intent(out) :: residual(:)
+            !! Full residual on success.
+        integer, intent(out) :: status
+            !! Kernel callback status.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(csr_matrix) :: tangent
+        real(real64), allocatable :: assembled(:)
+
+        call assemble_nonlinear_diffusion(this%model,this%material, &
+            this%source,x,'u',0d0,tangent,assembled,error)
+        status = nonlinear_error
+        if (len(error) /= 0) return
+        residual = assembled
+        status = nonlinear_ok
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine diffusion_tangent(this, x, tangent, error)
+        !! Assemble the consistent tangent at the current state.
+        class(diffusion_problem), intent(inout) :: this
+            !! Test problem context.
+        real(real64), intent(in) :: x(:)
+            !! Current state.
+        type(csr_matrix), intent(out) :: tangent
+            !! Full tangent on success.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        real(real64), allocatable :: residual(:)
+
+        call assemble_nonlinear_diffusion(this%model,this%material, &
+            this%source,x,'u',0d0,tangent,residual,error)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine evaluate_nonlinear_conductivity(this, position, time, &
+        cell_index, cell_id, state, value, derivative, error)
+        !! Evaluate the test material.
+        class(nonlinear_conductivity), intent(in) :: this
+            !! Material parameters.
+        real(real64), intent(in) :: position(3)
+            !! Physical position, unused.
+        real(real64), intent(in) :: time
+            !! Evaluation time, unused.
+        integer, intent(in) :: cell_index
+            !! Cell position, unused.
+        integer(int64), intent(in) :: cell_id
+            !! External cell identifier, unused.
+        real(real64), intent(in) :: state
+            !! Interpolated state.
+        real(real64), intent(out) :: value
+            !! Conductivity.
+        real(real64), intent(out) :: derivative
+            !! Derivative with respect to state.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        value = 2d0+this%scale*state
+        derivative = this%scale
+        error = ''
+        if (this%fail) error = 'Requested material failure'
+    end subroutine
+! ------------------------------------------------------------------------------
     subroutine evaluate_spatial_value(this, position, time, cell_index, &
         cell_id, value, error)
         !! Evaluate the z-dependent test field.
@@ -146,22 +237,28 @@ program fem_diffusion_tests
         robin_condition, &
         constant_boundary_value, collect_dirichlet_dofs, apply_dirichlet_dofs, &
         csr_gmres_solver, iterative_solver_info, reference_element, &
+        constraint_manager, newton_solver, nonlinear_solver_info, &
         create_element, quadrature_rule, create_quadrature
     use fem_physics, only : assemble_diffusion, &
         assemble_diffusion_with_fields, &
+        assemble_diffusion_capacity, &
+        assemble_nonlinear_diffusion, &
         constant_diffusion_data, cell_diffusion_data, &
         assemble_diffusion_with_tensor, constant_tensor_diffusion_data, &
         cell_tensor_diffusion_data, solve_diffusion_neumann, &
         assemble_diffusion_with_tensor_3d, constant_tensor_diffusion_data_3d, &
         cell_tensor_diffusion_data_3d
     use diffusion_test_values, only : test_value, volume_value, &
-        varying_tensor, spatial_volume_value
+        varying_tensor, spatial_volume_value, nonlinear_conductivity, &
+        diffusion_problem
     implicit none
     real(real64) :: coarse, fine
 
     call test_element_and_errors()
     call test_mixed_patch()
+    call test_nonlinear_material()
     call test_volume_data()
+    call test_capacity()
     call test_tensor_data()
     call test_neumann_gauges()
     call test_higher_order()
@@ -177,6 +274,232 @@ program fem_diffusion_tests
     call require(coarse > 0d0 .and. fine > 0d0 .and. coarse/fine > 3.5d0, &
         'variable-conductivity manufactured solution converges')
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_capacity()
+        !! Check consistent capacity integration and evaluator errors.
+        integer, parameter :: kinds(9) = [cell_triangle,cell_triangle6, &
+            cell_quadrilateral,cell_quadrilateral8,cell_quadrilateral9, &
+            cell_tetrahedron,cell_tetrahedron10,cell_hexahedron, &
+            cell_hexahedron20]
+        type(mesh) :: model
+        type(csr_matrix) :: matrix, reference_matrix
+        type(constant_diffusion_data) :: capacity
+        type(volume_value) :: varying
+        class(reference_element), allocatable :: element
+        real(real64), allocatable :: coordinates(:,:), dense(:,:), exact(:,:)
+        integer :: i, nn, k
+        character(:), allocatable :: error
+
+        call square_mesh(1,model)
+        capacity%value = 2d0
+        call assemble_diffusion_capacity(model,capacity,0d0,matrix,error)
+        call require(error == '', 'assemble capacity matrix: '//error)
+        dense = csr_to_dense(matrix)
+        exact = reshape([4d0,1d0,1d0,2d0, 1d0,2d0,0d0,1d0, &
+            1d0,0d0,2d0,1d0, 2d0,1d0,1d0,4d0],[4,4])/12d0
+        call require(maxval(abs(dense-exact)) < 1d-12, &
+            'consistent capacity matrix on triangular mesh')
+        varying%c = [1d0,1d0,0d0,1d0,0d0,0d0]
+        call assemble_diffusion_capacity(model,varying,2d0,matrix,error, &
+            volume_degree=4)
+        call require(error == '', 'assemble variable capacity: '//error)
+        call require(abs(sum(csr_to_dense(matrix))-3.5d0) < 1d-12, &
+            'capacity evaluator receives position and time')
+        capacity%value = 0d0
+        call assemble_diffusion_capacity(model,capacity,0d0,matrix,error)
+        call require(index(error,'Capacity must be positive') > 0 .and. &
+            .not. allocated(matrix%values), 'reject nonpositive capacity')
+        varying%fail_cell = 1
+        call assemble_diffusion_capacity(model,varying,0d0,matrix,error)
+        call require(index(error,'Requested test failure') > 0 .and. &
+            .not. allocated(matrix%values), 'propagate capacity failure')
+        varying%fail_cell = 0
+        varying%omit_status = .true.
+        call assemble_diffusion_capacity(model,varying,0d0,matrix,error)
+        call require(index(error,'did not return an error status') > 0, &
+            'reject missing capacity status')
+
+        do k = 1, size(kinds)
+            call create_element(kinds(k),element,error)
+            call require(error == '', 'create capacity element')
+            call element%reference_nodes(coordinates)
+            nn = size(coordinates,2)
+            if (allocated(model%coordinates)) then
+                deallocate(model%coordinates,model%node_ids,model%cell_ids, &
+                    model%cell_types,model%offsets,model%connectivity)
+            end if
+            allocate(model%coordinates(3,nn))
+            model%coordinates = 0d0
+            model%coordinates(:size(coordinates,1),:) = coordinates
+            model%node_ids = [(int(i,int64),i=1,nn)]
+            model%cell_ids = [1_int64]
+            model%cell_types = [kinds(k)]
+            model%offsets = [1,nn+1]
+            model%connectivity = [(i,i=1,nn)]
+            capacity%value = 1d0
+            call assemble_diffusion_capacity(model,capacity,0d0,matrix,error)
+            call require(error == '', 'assemble reference capacity: '//error)
+            call assemble_diffusion_capacity(model,capacity,0d0, &
+                reference_matrix,error,volume_degree=8)
+            call require(error == '', 'assemble accurate reference capacity')
+            dense = csr_to_dense(matrix)
+            exact = csr_to_dense(reference_matrix)
+            call require(maxval(abs(dense-exact)) < 1d-11 .and. &
+                maxval(abs(dense-transpose(dense))) < 1d-12, &
+                'capacity default quadrature integrates reference elements')
+            if (kinds(k) == cell_tetrahedron10 .or. &
+                kinds(k) == cell_hexahedron20) then
+                call assemble_diffusion_capacity(model,capacity,0d0,matrix, &
+                    error,volume_degree=3)
+                call require(index(error,'volume degree 4 to 13') > 0, &
+                    'reject low quadratic capacity quadrature')
+            end if
+        end do
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_nonlinear_material()
+        !! Check the material residual, consistent tangent and failure paths.
+        type(mesh) :: model
+        type(csr_matrix) :: matrix, tangent, trial_tangent
+        type(nonlinear_conductivity) :: material
+        type(constant_diffusion_data) :: source
+        type(neumann_condition) :: natural(1), flux
+        type(robin_condition) :: robin(1), relation
+        type(diffusion_problem) :: problem
+        type(constraint_manager) :: constraints
+        type(newton_solver) :: newton
+        type(nonlinear_solver_info) :: info
+        type(csr_gmres_solver) :: linear
+        real(real64), allocatable :: rhs(:), residual(:), trial_residual(:)
+        real(real64), allocatable :: dense(:,:), state(:), perturbed(:)
+        real(real64) :: step
+        integer :: i
+        character(:), allocatable :: error
+
+        call square_mesh(1,model)
+        flux%field_name = 'u'
+        flux%target_ids = [100001_int64]
+        flux%flux = constant_boundary_value(3d0)
+        natural(1) = flux
+        relation%field_name = 'u'
+        relation%target_ids = [100002_int64]
+        relation%a = constant_boundary_value(2d0)
+        relation%b = constant_boundary_value(1d0)
+        relation%g = constant_boundary_value(4d0)
+        robin(1) = relation
+        source%value = 1d0
+        state = [0.2d0,0.4d0,0.7d0,1.1d0]
+        call assemble_nonlinear_diffusion(model,material,source,state,'u', &
+            0d0,tangent,residual,error,neumann=natural,robin=robin)
+        call require(error == '', 'assemble nonlinear material: '//error)
+        dense = csr_to_dense(tangent)
+        step = 1d-7
+        do i = 1, size(state)
+            perturbed = state
+            perturbed(i) = perturbed(i)+step
+            call assemble_nonlinear_diffusion(model,material,source, &
+                perturbed,'u',0d0,trial_tangent,trial_residual,error, &
+                neumann=natural,robin=robin)
+            call require(error == '', 'assemble perturbed nonlinear state')
+            call require(maxval(abs((trial_residual-residual)/step- &
+                dense(:,i))) < 1d-6, 'consistent nonlinear tangent')
+        end do
+        material%scale = 0d0
+        call assemble_nonlinear_diffusion(model,material,source,state,'u', &
+            0d0,tangent,residual,error,neumann=natural,robin=robin)
+        call require(error == '', 'assemble constant nonlinear material')
+        call assemble_diffusion(model,2d0,1d0,'u',0d0,matrix,rhs,error, &
+            neumann=natural,robin=robin)
+        call require(error == '', 'assemble equivalent linear material')
+        call require(maxval(abs(csr_to_dense(tangent)- &
+            csr_to_dense(matrix))) < 1d-12 .and. &
+            maxval(abs(residual-(matmul(csr_to_dense(matrix),state)-rhs))) &
+            < 1d-12, 'nonlinear constant limit includes boundary residual')
+        material%fail = .true.
+        call assemble_nonlinear_diffusion(model,material,source,state,'u', &
+            0d0,tangent,residual,error)
+        call require(index(error,'Requested material failure') > 0 .and. &
+            .not. allocated(residual), 'propagate material failure')
+        material%fail = .false.
+        material%scale = -100d0
+        call assemble_nonlinear_diffusion(model,material,source,state,'u', &
+            0d0,tangent,residual,error)
+        call require(index(error,'Invalid nonlinear conductivity') > 0 .and. &
+            .not. allocated(residual), 'reject nonpositive conductivity')
+        call assemble_nonlinear_diffusion(model,material,source,state(:2),'u', &
+            0d0,tangent,residual,error)
+        call require(index(error,'one value per node') > 0, &
+            'reject invalid nonlinear state size')
+
+        call square_mesh(2,problem%model)
+        problem%source%value = -1d0
+        call constraints%initialize_relations(9,[1,3,4,6,7,9], &
+            [0d0,1d0,0d0,1d0,0d0,1d0],[1,1,1,1,1,1,1], &
+            [integer ::],[real(real64) ::],error)
+        call require(error == '', 'initialize nonlinear constraints')
+        linear%relative_tolerance = 1d-12
+        state = [(0.1d0,i=1,9)]
+        call newton%solve(problem,linear,constraints,state,info,error)
+        call require(error == '' .and. info%converged, &
+            'solve nonlinear diffusion: '//error)
+        call require(maxval(abs(state-problem%model%coordinates(1,:))) &
+            < 1d-8, 'recover nonlinear manufactured solution')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine check_nonlinear_solid(model)
+        !! Check 3D quadratic solid and boundary residuals and tangents.
+        type(mesh), intent(in) :: model
+            !! One solid followed by compatible exterior boundary faces.
+        type(csr_matrix) :: matrix, tangent, other
+        type(nonlinear_conductivity) :: material
+        type(constant_diffusion_data) :: source
+        type(neumann_condition) :: natural(1), flux
+        type(robin_condition) :: robin(1), relation
+        real(real64), allocatable :: state(:), perturbed(:), residual(:)
+        real(real64), allocatable :: trial(:), rhs(:), dense(:,:)
+        real(real64) :: step
+        integer :: i
+        character(:), allocatable :: error
+
+        flux%field_name = 'u'
+        flux%target_ids = [model%cell_ids(2)]
+        flux%flux = constant_boundary_value(3d0)
+        natural(1) = flux
+        relation%field_name = 'u'
+        relation%target_ids = [model%cell_ids(3)]
+        relation%a = constant_boundary_value(2d0)
+        relation%b = constant_boundary_value(1d0)
+        relation%g = constant_boundary_value(4d0)
+        robin(1) = relation
+        source%value = 1d0
+        state = 0.2d0+model%coordinates(1,:)+model%coordinates(2,:)*0.3d0
+        call assemble_nonlinear_diffusion(model,material,source,state,'u', &
+            0d0,tangent,residual,error,neumann=natural,robin=robin)
+        call require(error == '', 'assemble nonlinear solid: '//error)
+        dense = csr_to_dense(tangent)
+        step = 1d-7
+        do i = 1, size(state)
+            perturbed = state
+            perturbed(i) = perturbed(i)+step
+            call assemble_nonlinear_diffusion(model,material,source, &
+                perturbed,'u',0d0,other,trial,error, &
+                neumann=natural,robin=robin)
+            call require(error == '', 'assemble perturbed nonlinear solid')
+            call require(maxval(abs((trial-residual)/step-dense(:,i))) < &
+                1d-6, 'consistent nonlinear solid tangent')
+        end do
+        material%scale = 0d0
+        call assemble_nonlinear_diffusion(model,material,source,state,'u', &
+            0d0,tangent,residual,error,neumann=natural,robin=robin)
+        call require(error == '', 'assemble constant solid material')
+        call assemble_diffusion(model,2d0,1d0,'u',0d0,matrix,rhs,error, &
+            neumann=natural,robin=robin)
+        call require(error == '', 'assemble linear solid material')
+        call require(maxval(abs(csr_to_dense(tangent)- &
+            csr_to_dense(matrix))) < 1d-11 .and. &
+            maxval(abs(residual-(matmul(csr_to_dense(matrix),state)-rhs))) &
+            < 1d-11, 'solid material includes natural boundary residual')
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_quadratic_solid_faces()
         !! Check matching and mismatched faces between quadratic solid cells.
@@ -365,6 +688,7 @@ contains
                 p = p+nface
                 model%offsets(i+2) = p
             end do
+            call check_nonlinear_solid(model)
             call assemble_diffusion(model,1d0,6d0,'u',0d0,matrix,rhs,error)
             call require(error == '', 'quadratic solid assembly: '//error)
             dense = csr_to_dense(matrix)
