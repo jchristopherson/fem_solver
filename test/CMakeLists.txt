@@ -25,6 +25,14 @@ target_link_libraries(fem_diffusion_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_diffusion COMMAND fem_diffusion_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/data/two_materials.msh)
 
+add_executable(fem_elasticity_tests fem_elasticity_tests.f90)
+target_link_libraries(fem_elasticity_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_elasticity COMMAND fem_elasticity_tests
+    ${CMAKE_CURRENT_SOURCE_DIR}/data/two_materials.msh)
+add_executable(fem_thermoelasticity_tests fem_thermoelasticity_tests.f90)
+target_link_libraries(fem_thermoelasticity_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_thermoelasticity COMMAND fem_thermoelasticity_tests)
+
 add_executable(fem_assembly_tests fem_assembly_tests.f90)
 target_link_libraries(fem_assembly_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_assembly COMMAND fem_assembly_tests)
@@ -43,14 +51,17 @@ add_test(NAME fem_nonlinear_solvers COMMAND fem_nonlinear_solvers_tests)
 
 set_tests_properties(fem_mesh_io fem_boundary_conditions
     fem_elements_quadrature fem_assembly fem_linear_solvers fem_constraints
-    fem_nonlinear_solvers fem_mapping fem_diffusion PROPERTIES
+    fem_nonlinear_solvers fem_mapping fem_diffusion fem_elasticity
+    fem_thermoelasticity PROPERTIES
     ENVIRONMENT_MODIFICATION
     "PATH=path_list_prepend:$<TARGET_FILE_DIR:${PROJECT_NAME}>;PATH=path_list_prepend:$<TARGET_FILE_DIR:autodiff::autodiff>;PATH=path_list_prepend:$<TARGET_FILE_DIR:linalg::linalg>"
 )
 if(TARGET arpack)
     set_property(TEST fem_mesh_io fem_boundary_conditions
         fem_elements_quadrature fem_assembly fem_linear_solvers fem_constraints
-        fem_nonlinear_solvers fem_mapping fem_diffusion APPEND PROPERTY
+        fem_nonlinear_solvers fem_mapping fem_diffusion fem_elasticity
+        fem_thermoelasticity
+        APPEND PROPERTY
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:arpack>"
     )
 endif()

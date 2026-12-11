@@ -3,4 +3,6 @@ module fem_physics
     use fem_diffusion
     use fem_diffusion_nonlinear
     use fem_diffusion_neumann
+    use fem_elasticity
+    use fem_elasticity_3d
 end module

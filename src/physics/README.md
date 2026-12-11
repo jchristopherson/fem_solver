@@ -1,5 +1,113 @@
 # Physics
 
+## Planar linear elasticity
+
+`assemble_elasticity_2d` assembles the small-strain equilibrium equation
+$-\nabla\cdot\sigma=b$. Select `plane_stress` or `plane_strain`. The
+unknown is displacement with two DOFs per node in
+`ux, uy` order; the kernel's `nodal_dof_map` uses two components per node.
+Strain uses engineering shear, $[\epsilon_{xx},\epsilon_{yy},\gamma_{xy}]$,
+where $\gamma_{xy}=\partial u_x/\partial y+\partial u_y/\partial x$.
+
+Supply an array of `isotropic_elastic_material`, either of length one for
+a uniform material or one entry per **mesh cell array position**. Only
+material entries belonging to volume cells are evaluated; boundary cells
+still occupy array positions. Each volume material requires finite
+`young > 0` and `-1 < poisson < 0.5`. Alternatively, pass an array of
+`anisotropic_elastic_material`, as described below. The mesh can contain
+3- or 6-node
+triangles and 4-, 8-, or 9-node quadrilaterals, with optional point and
+2- or 3-node boundary lines. All nodes must belong to volume cells, and
+coordinates must be finite and lie in the global XY plane. Mappings must
+be positively oriented and nonsingular at all quadrature points; validity
+between points remains the caller's responsibility.
+
+The positive constant `thickness` multiplies both stiffness and loads.
+The constant two-component `body_force` is force per unit volume. Optional
+`traction` conditions are `neumann_condition` objects: each selects a global
+Cartesian displacement component and explicit exterior boundary **cell
+IDs**. Their values are traction components $\sigma n$ in force per unit
+area, not total edge forces. Separate conditions may prescribe the two
+components on the same edge; unspecified components are zero. Duplicate
+IDs within one condition are deduplicated; overlapping descriptions for
+the same component, missing or ambiguous IDs, interior edges, and
+nonconforming quadratic midpoints are errors.
+
+Volume and boundary quadrature default to degree 2 for linear cells and
+degree 4 for quadratic cells. Optional `volume_degree` and `boundary_degree`
+accept 2 through 13; quadratic volume cells and targeted quadratic edges
+require at least degree 4 in their respective rules. Increase the degree
+for variable boundary data or distorted geometry as needed.
+
+The returned stiffness and load vector are unconstrained. Use
+`collect_dirichlet_dofs` and `apply_dirichlet_dofs`, as in the
+[planar elasticity example](../../examples/planar_elasticity.f90), before
+solving. Reactions at prescribed DOFs can be obtained from the original
+system as `K*u-rhs`. The user must remove rigid translations and rotation
+on each disconnected body; a small iterative residual does not prove a
+unique solution. Standard displacement elements can lock near the
+incompressible limit, especially in plane strain. Stress recovery and
+nonlinear mechanics are not yet provided.
+
+## Three-dimensional linear elasticity
+
+`assemble_elasticity_3d` takes the same material types, field name, time,
+optional quadrature controls, temperature inputs and Cartesian traction
+descriptions, but uses three displacement components per node and a
+three-component body force. There is no thickness argument. It supports
+4- and 10-node tetrahedra and 8- and 20-node hexahedra, with optional
+point, line, triangle or quadrilateral boundary cells. Traction targets
+must be exterior 3- or 6-node triangular faces or 4- or 8-node
+quadrilateral faces matching all face nodes. Loads are force per unit
+area; different components can be prescribed on the same face.
+The same per-cell indexing, finite-data, conformity and quadrature rules
+as for planar elasticity apply. Volume and face rules default to degree 2,
+or degree 4 for quadratic solids, with a minimum degree 4 for targeted
+quadratic faces. Each disconnected body requires constraints for its six
+rigid-body modes; the solver does not establish uniqueness.
+
+## Anisotropy and prescribed thermal expansion
+
+`anisotropic_elastic_material%stiffness` is a finite symmetric positive
+definite `(6,6)` matrix in global XYZ coordinates. Stress and strain use
+the order `xx, yy, zz, xy, yz, xz`, with **engineering** shear strains
+`gamma_ij = 2*epsilon_ij`. The library does not rotate material axes: the
+caller supplies stiffness and expansion in the global frame. An array is
+either uniform or indexed by mesh cell position; one array uses a single
+material type. `isotropic_elastic_material` remains available for isotropic
+solids and stores Young's modulus and Poisson ratio.
+
+Both material types have `expansion` and `reference_temperature` fields.
+For isotropy, `expansion` is a scalar linear expansion coefficient. For
+anisotropy, it is a six-component thermal strain per unit temperature
+change in the same engineering-shear ordering as the stiffness matrix.
+The small-strain constitutive law is
+$\sigma=C(\epsilon-\alpha(T-T_\mathrm{ref}))$; expansion is constant per
+material. Plane strain fixes all out-of-plane strains to zero. Plane stress
+condenses the `zz`, `yz` and `xz` stress components to zero, including their
+coupling to in-plane strain and thermal expansion.
+For general anisotropy these are two-dimensional constitutive reductions;
+the planar solve does not enforce a separate out-of-plane equilibrium
+equation. Verify that the assumed kinematics and out-of-plane conditions
+are appropriate for the physical problem.
+
+Pass either `temperature_nodes`, containing one finite temperature per mesh
+node, or `temperature_function`, an extension of
+`elasticity_temperature_data` that evaluates a physical position, time,
+cell index and cell ID and returns a finite temperature and allocated error
+status. Nodal temperatures use the element's interpolation. The callback
+must return an allocated empty error string on success or a nonempty error on
+failure. If neither input is supplied, temperature change is zero; material
+reference temperatures are not used to invent a temperature field. Supply
+temperature and reference temperature on the same scale. The mechanical
+load is one-way: these routines neither solve the heat equation nor evolve
+temperature in time.
+
+The [solid thermal expansion example](../../examples/solid_thermal_expansion.f90)
+solves a free-expansion cube with anisotropic stiffness and expansion.
+This is a small-strain formulation; it does not define a finite-strain or
+history-dependent material model.
+
 ## Steady scalar diffusion
 
 `assemble_diffusion` assembles the weak form of
