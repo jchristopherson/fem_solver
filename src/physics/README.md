@@ -46,8 +46,8 @@ solving. Reactions at prescribed DOFs can be obtained from the original
 system as `K*u-rhs`. The user must remove rigid translations and rotation
 on each disconnected body; a small iterative residual does not prove a
 unique solution. Standard displacement elements can lock near the
-incompressible limit, especially in plane strain. Stress recovery and
-nonlinear mechanics are not yet provided.
+incompressible limit, especially in plane strain. Stress recovery is not
+yet provided.
 
 ## Three-dimensional linear elasticity
 
@@ -105,8 +105,69 @@ temperature in time.
 
 The [solid thermal expansion example](../../examples/solid_thermal_expansion.f90)
 solves a free-expansion cube with anisotropic stiffness and expansion.
-This is a small-strain formulation; it does not define a finite-strain or
-history-dependent material model.
+This is a small-strain formulation; it does not define a history-dependent
+material model.
+
+## Finite-strain elasticity
+
+`assemble_finite_strain_2d` and `assemble_finite_strain_3d` assemble a
+total-Lagrangian residual `internal - external` and its consistent sparse
+tangent for a nodal displacement vector. They use the same material types,
+reference meshes, DOF ordering, quadrature controls, temperature inputs and
+traction selection as the small-strain routines above. Pass displacement
+after thickness in 2D, or after the materials in 3D. Set `residual_only`
+to omit the global tangent, for example during line search. On failure,
+the residual is unallocated and the tangent is empty. Optional `retry`
+identifies an orientation-reversing trial or a plane-stress local
+relaxation failure; other data and material errors are fatal.
+
+The constitutive law is St. Venant--Kirchhoff: with
+$F=I+\nabla_X u$, $F_e=F F_\mathrm{th}^{-1}$,
+$E_e=(F_e^T F_e-I)/2$, and $S=C:E_e$, the first Piola stress is
+$P=F_e S F_\mathrm{th}^{-T}$. The stiffness uses the engineering-Voigt
+convention described above, and the strain energy is per reference volume.
+This is geometrically nonlinear but does not introduce nonlinear or
+history-dependent material behavior. St. Venant--Kirchhoff elasticity can
+be physically inappropriate or unstable at large compression; select a
+different constitutive model when the intended deformation requires it.
+
+Thermal deformation is multiplicative:
+$F_\mathrm{th}=\exp((T-T_\mathrm{ref})\alpha)$, where the matrix exponential
+uses the symmetric tensor obtained from the expansion coefficients (halve
+engineering shear entries). Temperature and the material axes are specified
+in the reference configuration. If temperature is absent, $F_\mathrm{th}=I$.
+Prescribed temperatures do not introduce thermal equilibrium equations.
+
+Plane strain embeds the in-plane gradient in three dimensions with zero
+out-of-plane displacement gradients and unit out-of-plane stretch. Plane
+stress instead locally relaxes the full third column of $F$ to enforce
+$P_{i3}=0$, and condenses that local response from the in-plane tangent.
+The planar displacement still has only two components; out-of-plane
+equilibrium and global compatibility of the relaxed column are not solved.
+In particular, assess these assumptions for anisotropic coupling and
+thermal shear. The local nonlinear solve can fail or select a local branch;
+orientation must remain positive at every sampled point.
+
+Body forces are per reference volume, and tractions are dead Cartesian loads
+per reference surface area; follower loads are not implemented. Reference
+mesh orientation is checked at quadrature points, as is deformation
+orientation, but validity between sampled points is the caller's
+responsibility. Finite-strain integrands can require higher quadrature
+degrees than the defaults, even on an undistorted mesh; check convergence
+with increasing degree for the problem at hand. Standard displacement
+elements may lock near
+incompressibility. Stress recovery, finite-strain material history and
+follower-load tangents are not supplied.
+
+For equilibrium solves, populate `finite_strain_problem` with the mesh,
+dimension, field name, exactly one material array and optional loads and
+temperatures. Use a kernel `constraint_manager`, `newton_solver`, and
+`linear_system_solver`; the adapter uses residual-only trial evaluations
+and lets Newton backtrack retryable trials. As with other Newton problems,
+an invalid initial iterate or a failed tangent terminates the solve, and
+constraints must remove the rigid-body modes. The optional final residual
+contains support reactions. See the
+[finite-strain example](../../examples/finite_strain_elasticity.f90).
 
 ## Steady scalar diffusion
 

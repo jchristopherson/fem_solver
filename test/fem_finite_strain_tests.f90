@@ -1,0 +1,495 @@
+! Copyright (c) 2026 Jason Christopherson
+! SPDX-License-Identifier: MIT
+module finite_test_temperature
+    !! Callback used to exercise finite-strain temperature failures.
+    use iso_fortran_env, only : real64, int64
+    use fem_physics, only : elasticity_temperature_data
+    implicit none
+    type, extends(elasticity_temperature_data) :: failing_temperature
+        !! Always report an error.
+    contains
+        procedure :: evaluate => evaluate_failure
+    end type
+contains
+    subroutine evaluate_failure(this, position, time, cell_index, cell_id, &
+        value, error)
+        !! Produce a deterministic callback failure.
+        class(failing_temperature), intent(in) :: this
+            !! Callback context.
+        real(real64), intent(in) :: position(3), time
+            !! Reference position and evaluation time.
+        integer, intent(in) :: cell_index
+            !! Mesh cell position.
+        integer(int64), intent(in) :: cell_id
+            !! External cell identifier.
+        real(real64), intent(out) :: value
+            !! Unused temperature on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Failure diagnostic.
+        value = 0d0
+        error = 'Requested temperature failure'
+    end subroutine
+end module
+
+program fem_finite_strain_tests
+    !! Verify objective response, consistent tangents and thermal expansion.
+    use iso_fortran_env, only : real64, int64
+    use linalg_sparse, only : csr_matrix, csr_to_dense
+    use fem_kernel, only : mesh, reference_element, create_element, &
+        cell_quadrilateral, cell_hexahedron, cell_line, cell_quadrilateral8, &
+        cell_hexahedron20, cell_triangle6, cell_tetrahedron10, &
+        constraint_manager, csr_gmres_solver, &
+        newton_solver, nonlinear_solver_info, nonlinear_retry, &
+        nonlinear_error, constant_boundary_value, nonlinear_ok
+    use fem_physics, only : isotropic_elastic_material, &
+        anisotropic_elastic_material, plane_stress, plane_strain, &
+        assemble_finite_strain_2d, assemble_finite_strain_3d, &
+        assemble_elasticity_2d, assemble_elasticity_3d, finite_strain_problem
+    use fem_finite_strain_material, only : finite_plane_stress_response
+    use finite_test_temperature, only : failing_temperature
+    implicit none
+
+    call test_planar(plane_stress)
+    call test_planar(plane_strain)
+    call test_solid()
+    call test_newton(2,plane_stress)
+    call test_newton(2,plane_strain)
+    call test_newton(3,plane_strain)
+    call test_quadratic(cell_quadrilateral8)
+    call test_quadratic(cell_hexahedron20)
+    call test_quadratic(cell_triangle6)
+    call test_quadratic(cell_tetrahedron10)
+    call test_local_singular()
+contains
+! ------------------------------------------------------------------------------
+    subroutine test_planar(formulation)
+        !! Check 2D rigid motion and finite-difference tangents.
+        integer, intent(in) :: formulation
+            !! Plane stress or plane strain.
+        type(mesh) :: model
+        type(csr_matrix) :: matrix, other
+        type(anisotropic_elastic_material) :: material(1)
+        real(real64), allocatable :: points(:,:), x(:), trial(:), residual(:)
+        real(real64), allocatable :: plus(:), minus(:), rhs(:), dense(:,:)
+        real(real64) :: angle, step, gradient(2,2)
+        integer :: i, nn
+        logical :: retry
+        character(:), allocatable :: error
+
+        call make_mesh(cell_quadrilateral,model,points)
+        call material_data(material(1))
+        nn = size(points,2)
+        allocate(x(2*nn))
+        x = 0d0
+        call assemble_finite_strain_2d(model,material,formulation,1d0,x, &
+            [0d0,0d0],'u',0d0,matrix,residual,error)
+        call require(error == '', 'zero-state planar assembly: '//error)
+        call assemble_elasticity_2d(model,material,formulation,1d0, &
+            [0d0,0d0],'u',0d0,other,rhs,error)
+        call require(error == '' .and. maxval(abs(csr_to_dense(matrix)- &
+            csr_to_dense(other))) < 1d-9, 'planar small-strain limit')
+        angle = 0.6d0
+        do i = 1, nn
+            x(2*i-1) = (cos(angle)-1d0)*points(1,i)-sin(angle)*points(2,i)
+            x(2*i) = sin(angle)*points(1,i)+(cos(angle)-1d0)*points(2,i)
+        end do
+        call assemble_finite_strain_2d(model,material,formulation,1d0,x, &
+            [0d0,0d0],'u',0d0,matrix,residual,error)
+        call require(error == '' .and. maxval(abs(residual)) < 1d-9, &
+            'planar rigid rotation produces no force')
+        gradient = reshape([0.12d0,0.03d0,0.08d0,-0.05d0],[2,2])
+        do i = 1, nn
+            x(2*i-1:2*i) = matmul(gradient,points(:,i))
+        end do
+        call assemble_finite_strain_2d(model,material,formulation,1d0,x, &
+            [0d0,0d0],'u',0d0,matrix,residual,error, &
+            temperature_nodes=[303d0,303d0,303d0,303d0])
+        call require(error == '', 'planar thermal tangent: '//error)
+        dense = csr_to_dense(matrix)
+        call assemble_finite_strain_2d(model,material,formulation,1d0,x, &
+            [0d0,0d0],'u',0d0,other,rhs,error, &
+            temperature_nodes=[303d0,303d0,303d0,303d0],residual_only=.true.)
+        call require(error == '' .and. .not. allocated(other%values) .and. &
+            maxval(abs(rhs-residual)) < 1d-10, &
+            'planar residual-only matches full assembly')
+        step = 1d-6
+        do i = 1, size(x)
+            trial = x
+            trial(i) = x(i)+step
+            call assemble_finite_strain_2d(model,material,formulation,1d0, &
+                trial,[0d0,0d0],'u',0d0,other,plus,error, &
+                temperature_nodes=[303d0,303d0,303d0,303d0])
+            call require(error == '', 'positive planar perturbation: '//error)
+            trial(i) = x(i)-step
+            call assemble_finite_strain_2d(model,material,formulation,1d0, &
+                trial,[0d0,0d0],'u',0d0,other,minus,error, &
+                temperature_nodes=[303d0,303d0,303d0,303d0])
+            call require(error == '', 'negative planar perturbation: '//error)
+            call require(maxval(abs((plus-minus)/(2d0*step)-dense(:,i))) &
+                < 1d-6, 'consistent planar tangent')
+        end do
+        x(1::2) = -2d0*points(1,:)
+        x(2::2) = 0d0
+        call assemble_finite_strain_2d(model,material,formulation,1d0,x, &
+            [0d0,0d0],'u',0d0,matrix,residual,error,retry=retry)
+        call require(len(error) > 0 .and. retry .and. &
+            .not. allocated(residual), 'reject inverted planar trial')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_local_singular()
+        !! Detect a singular plane-stress condensation without hiding errors.
+        real(real64) :: deformation(3,3), thermal(3,3), stiffness(6,6)
+        real(real64) :: stress(3,3), tangent(3,3,3,3), energy
+        integer :: i
+        logical :: retry
+        character(:), allocatable :: error
+        deformation = 0d0
+        thermal = 0d0
+        stiffness = 0d0
+        do i = 1, 3
+            deformation(i,i) = 1d0
+            thermal(i,i) = 1d0
+        end do
+        do i = 1, 6
+            stiffness(i,i) = 1d0
+        end do
+        deformation(3,3) = sqrt(1d0/3d0)
+        call finite_plane_stress_response(deformation,thermal,stiffness, &
+            stress,tangent,energy,error,retry=retry)
+        call require(index(error,'singular') > 0 .and. retry, &
+            'singular plane-stress trial is retryable')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_newton(dimension, formulation)
+        !! Solve a homogeneous finite extension with free lateral contraction.
+        integer, intent(in) :: dimension, formulation
+            !! Spatial dimension and planar reduction.
+        type(finite_strain_problem) :: problem
+        type(constraint_manager) :: constraints
+        type(csr_gmres_solver) :: linear
+        type(newton_solver) :: solver
+        type(nonlinear_solver_info) :: info
+        type(csr_matrix) :: matrix
+        real(real64), allocatable :: points(:,:), x(:), values(:), residual(:)
+        real(real64), allocatable :: full(:)
+        integer, allocatable :: dofs(:)
+        real(real64) :: lateral, traction
+        integer :: i, j, m, n, status
+        logical :: retry
+        character(:), allocatable :: error
+
+        if (dimension == 2) then
+            call make_mesh(cell_quadrilateral,problem%model,points)
+            problem%model%cell_types = [cell_quadrilateral,cell_line]
+            problem%model%offsets = [1,5,7]
+            problem%model%connectivity = [1,2,3,4,2,3]
+        else
+            call make_mesh(cell_hexahedron,problem%model,points)
+            problem%model%cell_types = [cell_hexahedron,cell_quadrilateral]
+            problem%model%offsets = [1,9,13]
+            problem%model%connectivity = [1,2,3,4,5,6,7,8,2,3,7,6]
+        end if
+        problem%model%cell_ids = [10_int64,20_int64]
+        problem%dimension = dimension
+        problem%formulation = formulation
+        problem%field_name = 'u'
+        allocate(problem%isotropic(1))
+        problem%isotropic(1)%young = 100d0
+        problem%isotropic(1)%poisson = 0.25d0
+        traction = 1.5d0*100d0*(1.5d0**2-1d0)/2d0
+        if (dimension == 2 .and. formulation == plane_strain) &
+            traction = traction/(1d0-0.25d0**2)
+        allocate(problem%traction(1))
+        problem%traction(1)%field_name = 'u'
+        problem%traction(1)%component = 1
+        problem%traction(1)%target_ids = [20_int64]
+        problem%traction(1)%flux = constant_boundary_value(traction)
+        n = dimension*size(points,2)
+        allocate(x(n),dofs(n),values(n))
+        x = 0d0
+        allocate(residual(n))
+        call problem%residual(x,residual,status,error)
+        call require(status == nonlinear_ok, 'loaded adapter residual: '//error)
+        if (dimension == 2) then
+            call assemble_finite_strain_2d(problem%model,problem%isotropic, &
+                formulation,1d0,x,[0d0,0d0],'u',0d0,matrix,full,error, &
+                traction=problem%traction)
+        else
+            call assemble_finite_strain_3d(problem%model,problem%isotropic, &
+                x,[0d0,0d0,0d0],'u',0d0,matrix,full,error, &
+                traction=problem%traction)
+        end if
+        call require(error == '' .and. maxval(abs(residual-full)) < 1d-10, &
+            'loaded adapter residual matches full assembly')
+        m = 0
+        do i = 1, size(points,2)
+            do j = 1, dimension
+                if (points(j,i) == 0d0) then
+                    m = m+1
+                    dofs(m) = dimension*(i-1)+j
+                    values(m) = 0d0
+                end if
+            end do
+        end do
+        call constraints%initialize_relations(n,dofs(:m),values(:m), &
+            spread(1,1,m+1),[integer ::],[real(real64) ::],error)
+        call require(error == '', 'finite Newton constraints: '//error)
+        linear%relative_tolerance = 1d-12
+        solver%relative_tolerance = 1d-11
+        call solver%solve(problem,linear,constraints,x,info,error,residual)
+        call require(error == '' .and. info%converged, &
+            'finite Newton solve: '//error)
+        call require(info%rejected_trials > 0, 'finite Newton line search')
+        lateral = sqrt(1d0-0.25d0*(1.5d0**2-1d0))-1d0
+        if (dimension == 2 .and. formulation == plane_strain) &
+            lateral = sqrt(1d0-(1.5d0**2-1d0)/3d0)-1d0
+        do i = 1, size(points,2)
+            call require(abs(x(dimension*(i-1)+1)-0.5d0*points(1,i)) &
+                < 1d-9, 'finite Newton axial displacement')
+            do j = 2, dimension
+                call require(abs(x(dimension*(i-1)+j)-lateral*points(j,i)) &
+                    < 1d-9, 'finite Newton lateral contraction')
+            end do
+        end do
+        call require(abs(sum(residual(1::dimension))+traction) < 1d-9, &
+            'finite Newton reaction balance')
+        x(1::dimension) = -2d0*points(1,:)
+        call problem%residual(x,residual,status,error)
+        call require(status == nonlinear_retry .and. len(error) > 0, &
+            'Newton adapter rejects inverted trial')
+        problem%isotropic(1)%young = -1d0
+        call problem%residual(x,residual,status,error)
+        call require(status == nonlinear_error .and. len(error) > 0, &
+            'Newton adapter reports invalid material as fatal')
+        problem%isotropic(1)%young = 100d0
+        x = 0d0
+        allocate(failing_temperature :: problem%temperature_function)
+        call problem%residual(x,residual,status,error)
+        call require(status == nonlinear_error .and. &
+            index(error,'Requested temperature failure') > 0, &
+            'Newton adapter propagates temperature callback failure')
+        problem%temperature_nodes = spread(300d0,1,size(points,2))
+        if (dimension == 2) then
+            call assemble_finite_strain_2d(problem%model,problem%isotropic, &
+                formulation,1d0,x,[0d0,0d0],'u',0d0,matrix,full,error, &
+                temperature_nodes=problem%temperature_nodes, &
+                temperature_function=problem%temperature_function,retry=retry)
+        else
+            call assemble_finite_strain_3d(problem%model,problem%isotropic, &
+                x,[0d0,0d0,0d0],'u',0d0,matrix,full,error, &
+                temperature_nodes=problem%temperature_nodes, &
+                temperature_function=problem%temperature_function,retry=retry)
+        end if
+        call require(len(error) > 0 .and. .not. retry .and. &
+            .not. allocated(full) .and. .not. allocated(matrix%values), &
+            'conflicting temperatures fail without partial outputs')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_quadratic(kind)
+        !! Verify affine thermal shear and residual-only assembly at order two.
+        integer, intent(in) :: kind
+            !! Quadratic planar or solid cell.
+        type(mesh) :: model
+        type(csr_matrix) :: matrix, other
+        type(anisotropic_elastic_material) :: material(1)
+        real(real64), allocatable :: points(:,:), x(:), residual(:), trial(:)
+        real(real64) :: f(2,2), stretch
+        integer :: i, dim
+        character(:), allocatable :: error
+
+        call make_mesh(kind,model,points)
+        call material_data(material(1))
+        material(1)%expansion = [0d0,0d0,0d0,0.02d0,0d0,0d0]
+        dim = size(points,1)
+        allocate(x(dim*size(points,2)))
+        f = reshape([cosh(0.1d0)-1d0,sinh(0.1d0), &
+            sinh(0.1d0),cosh(0.1d0)-1d0],[2,2])
+        x = 0d0
+        do i = 1, size(points,2)
+            x(dim*(i-1)+1:dim*(i-1)+2) = matmul(f,points(:2,i))
+        end do
+        if (dim == 2) then
+            call assemble_finite_strain_2d(model,material,plane_stress, &
+                1d0,x,[0d0,0d0],'u',0d0,matrix,residual,error, &
+                temperature_nodes=spread(310d0,1,size(points,2)))
+        else
+            call assemble_finite_strain_3d(model,material,x,[0d0,0d0,0d0], &
+                'u',0d0,matrix,residual,error, &
+                temperature_nodes=spread(310d0,1,size(points,2)))
+        end if
+        call require(error == '' .and. maxval(abs(residual)) < 1d-9, &
+            'quadratic analytical thermal shear: '//error)
+        if (dim == 2) then
+            ! Rotate exp(alpha*delta) so its third row has no in-plane terms.
+            material(1)%expansion = [0d0,0d0,0d0,0d0,0d0,0.02d0]
+            stretch = sqrt(cosh(0.1d0)**2+sinh(0.1d0)**2)
+            x = 0d0
+            x(1::2) = (stretch-1d0)*points(1,:)
+            call assemble_finite_strain_2d(model,material,plane_stress, &
+                1d0,x,[0d0,0d0],'u',0d0,matrix,residual,error, &
+                temperature_nodes=spread(310d0,1,size(points,2)))
+            call require(error == '' .and. maxval(abs(residual)) < 1d-9, &
+                'plane-stress out-of-plane thermal shear: '//error)
+        end if
+        if (dim == 2) then
+            call assemble_finite_strain_2d(model,material,plane_stress, &
+                1d0,x,[2d0,-3d0],'u',0d0,matrix,residual,error)
+            call require(error == '', 'quadratic planar load: '//error)
+            call assemble_finite_strain_2d(model,material,plane_stress, &
+                1d0,x,[2d0,-3d0],'u',0d0,other,trial,error, &
+                residual_only=.true.)
+        else
+            call assemble_finite_strain_3d(model,material,x,[2d0,-3d0,1d0], &
+                'u',0d0,matrix,residual,error)
+            call require(error == '', 'quadratic solid load: '//error)
+            call assemble_finite_strain_3d(model,material,x,[2d0,-3d0,1d0], &
+                'u',0d0,other,trial,error,residual_only=.true.)
+        end if
+        call require(error == '' .and. maxval(abs(residual-trial)) < 1d-9, &
+            'quadratic loaded residual-only agreement')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_solid()
+        !! Check 3D objectivity, thermal expansion and consistent tangent.
+        type(mesh) :: model
+        type(csr_matrix) :: matrix, other
+        type(anisotropic_elastic_material) :: material(1)
+        type(isotropic_elastic_material) :: isotropic(1)
+        real(real64), allocatable :: points(:,:), x(:), trial(:), residual(:)
+        real(real64), allocatable :: plus(:), minus(:), rhs(:), dense(:,:)
+        real(real64) :: angle, step, gradient(3,3), expansion
+        integer :: i, nn
+        logical :: retry
+        character(:), allocatable :: error
+
+        call make_mesh(cell_hexahedron,model,points)
+        call material_data(material(1))
+        nn = size(points,2)
+        allocate(x(3*nn))
+        x = 0d0
+        call assemble_finite_strain_3d(model,material,x,[0d0,0d0,0d0], &
+            'u',0d0,matrix,residual,error)
+        call require(error == '', 'zero-state solid assembly: '//error)
+        call assemble_elasticity_3d(model,material,[0d0,0d0,0d0], &
+            'u',0d0,other,rhs,error)
+        call require(error == '' .and. maxval(abs(csr_to_dense(matrix)- &
+            csr_to_dense(other))) < 1d-9, 'solid small-strain limit')
+        angle = 0.6d0
+        do i = 1, nn
+            x(3*i-2) = (cos(angle)-1d0)*points(1,i)-sin(angle)*points(2,i)
+            x(3*i-1) = sin(angle)*points(1,i)+(cos(angle)-1d0)*points(2,i)
+            x(3*i) = 0d0
+        end do
+        call assemble_finite_strain_3d(model,material,x,[0d0,0d0,0d0], &
+            'u',0d0,matrix,residual,error)
+        call require(error == '' .and. maxval(abs(residual)) < 1d-9, &
+            'solid rigid rotation produces no force')
+        gradient = reshape([0.12d0,0.03d0,0.04d0, &
+            0.08d0,-0.05d0,0.02d0, 0.01d0,0.03d0,0.07d0],[3,3])
+        do i = 1, nn
+            x(3*i-2:3*i) = matmul(gradient,points(:,i))
+        end do
+        call assemble_finite_strain_3d(model,material,x,[0d0,0d0,0d0], &
+            'u',0d0,matrix,residual,error, &
+            temperature_nodes=spread(303d0,1,nn))
+        call require(error == '', 'solid thermal tangent: '//error)
+        dense = csr_to_dense(matrix)
+        call assemble_finite_strain_3d(model,material,x,[0d0,0d0,0d0], &
+            'u',0d0,other,rhs,error,temperature_nodes=spread(303d0,1,nn), &
+            residual_only=.true.)
+        call require(error == '' .and. .not. allocated(other%values) .and. &
+            maxval(abs(rhs-residual)) < 1d-10, &
+            'solid residual-only matches full assembly')
+        step = 1d-6
+        do i = 1, size(x)
+            trial = x
+            trial(i) = x(i)+step
+            call assemble_finite_strain_3d(model,material,trial, &
+                [0d0,0d0,0d0],'u',0d0,other,plus,error, &
+                temperature_nodes=spread(303d0,1,nn))
+            call require(error == '', 'positive solid perturbation: '//error)
+            trial(i) = x(i)-step
+            call assemble_finite_strain_3d(model,material,trial, &
+                [0d0,0d0,0d0],'u',0d0,other,minus,error, &
+                temperature_nodes=spread(303d0,1,nn))
+            call require(error == '', 'negative solid perturbation: '//error)
+            call require(maxval(abs((plus-minus)/(2d0*step)-dense(:,i))) &
+                < 1d-6, 'consistent solid tangent')
+        end do
+        isotropic(1)%young = 10d0
+        isotropic(1)%poisson = 0.25d0
+        isotropic(1)%expansion = 0.01d0
+        isotropic(1)%reference_temperature = 300d0
+        expansion = exp(0.1d0)-1d0
+        do i = 1, nn
+            x(3*i-2:3*i) = expansion*points(:,i)
+        end do
+        call assemble_finite_strain_3d(model,isotropic,x,[0d0,0d0,0d0], &
+            'u',0d0,matrix,residual,error, &
+            temperature_nodes=spread(310d0,1,nn))
+        call require(error == '' .and. maxval(abs(residual)) < 1d-9, &
+            'exponential solid free thermal expansion')
+        x(1::3) = -2d0*points(1,:)
+        x(2::3) = 0d0
+        x(3::3) = 0d0
+        call assemble_finite_strain_3d(model,isotropic,x,[0d0,0d0,0d0], &
+            'u',0d0,matrix,residual,error,retry=retry)
+        call require(len(error) > 0 .and. retry .and. &
+            .not. allocated(residual), 'reject inverted solid trial')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine make_mesh(kind, model, points)
+        !! Create one positively oriented planar or solid element.
+        integer, intent(in) :: kind
+            !! Supported reference cell type.
+        type(mesh), intent(out) :: model
+            !! One-cell model.
+        real(real64), allocatable, intent(out) :: points(:,:)
+            !! Physical coordinates in connectivity order.
+        class(reference_element), allocatable :: element
+        character(:), allocatable :: error
+        integer :: i, nn
+        call create_element(kind,element,error)
+        call require(error == '', 'create test element')
+        call element%reference_nodes(points)
+        points = (points+1d0)/2d0
+        nn = size(points,2)
+        allocate(model%coordinates(3,nn))
+        model%coordinates = 0d0
+        model%coordinates(:size(points,1),:) = points
+        model%node_ids = [(int(i,int64),i=1,nn)]
+        model%cell_ids = [10_int64]
+        model%cell_types = [kind]
+        model%offsets = [1,nn+1]
+        model%connectivity = [(i,i=1,nn)]
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine material_data(material)
+        !! Construct an anisotropic thermoelastic test material.
+        type(anisotropic_elastic_material), intent(out) :: material
+            !! Positive-definite stiffness and reference expansion.
+        integer :: i
+        do i = 1, 6
+            material%stiffness(i,i) = real(8+2*i,real64)
+        end do
+        material%stiffness(1,3) = 2d0
+        material%stiffness(3,1) = 2d0
+        material%stiffness(1,5) = 0.5d0
+        material%stiffness(5,1) = 0.5d0
+        material%expansion = [0.01d0,-0.005d0,0.02d0, &
+            0.004d0,0.003d0,0.006d0]
+        material%reference_temperature = 300d0
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine require(condition, message)
+        !! Stop the test with a diagnostic on failure.
+        logical, intent(in) :: condition
+            !! Expected true condition.
+        character(*), intent(in) :: message
+            !! Failure description.
+        if (.not. condition) then
+            write(*,'(a)') 'FAIL: '//message
+            error stop 1
+        end if
+    end subroutine
+end program

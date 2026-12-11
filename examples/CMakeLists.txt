@@ -15,6 +15,8 @@ add_executable(planar_elasticity planar_elasticity.f90)
 target_link_libraries(planar_elasticity PRIVATE ${PROJECT_NAME})
 add_executable(solid_thermal_expansion solid_thermal_expansion.f90)
 target_link_libraries(solid_thermal_expansion PRIVATE ${PROJECT_NAME})
+add_executable(finite_strain_elasticity finite_strain_elasticity.f90)
+target_link_libraries(finite_strain_elasticity PRIVATE ${PROJECT_NAME})
 
 # Keep executables with their runtime DLLs, away from older build-tree copies.
 set_target_properties(steady_diffusion piecewise_diffusion
@@ -22,6 +24,9 @@ set_target_properties(steady_diffusion piecewise_diffusion
     quadratic_hexahedral_diffusion nonlinear_diffusion
     planar_elasticity solid_thermal_expansion PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
+)
+set_target_properties(finite_strain_elasticity PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/finite_strain_bin"
 )
 
 if(BUILD_TESTING)
@@ -42,15 +47,21 @@ if(BUILD_TESTING)
         COMMAND planar_elasticity planar_elasticity_example.vtu)
     add_test(NAME fem_solid_thermal_expansion_example
         COMMAND solid_thermal_expansion solid_thermal_expansion_example.vtu)
+    add_test(NAME fem_finite_strain_elasticity_example
+        COMMAND finite_strain_elasticity)
     set_tests_properties(fem_steady_diffusion_example
         fem_piecewise_diffusion_example fem_neumann_tensor_diffusion_example
         fem_tetrahedral_diffusion_example
         fem_quadratic_hexahedral_diffusion_example fem_nonlinear_diffusion_example
         fem_planar_elasticity_example fem_solid_thermal_expansion_example
+        fem_finite_strain_elasticity_example
         PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
         ENVIRONMENT_MODIFICATION
         "PATH=path_list_prepend:$<TARGET_FILE_DIR:${PROJECT_NAME}>;PATH=path_list_prepend:$<TARGET_FILE_DIR:autodiff::autodiff>;PATH=path_list_prepend:$<TARGET_FILE_DIR:linalg::linalg>"
+    )
+    set_tests_properties(fem_finite_strain_elasticity_example PROPERTIES
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:finite_strain_elasticity>"
     )
     if(TARGET arpack)
         set_property(TEST fem_steady_diffusion_example
@@ -58,6 +69,7 @@ if(BUILD_TESTING)
             fem_tetrahedral_diffusion_example
             fem_quadratic_hexahedral_diffusion_example fem_nonlinear_diffusion_example
             fem_planar_elasticity_example fem_solid_thermal_expansion_example
+            fem_finite_strain_elasticity_example
             APPEND PROPERTY
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:arpack>"

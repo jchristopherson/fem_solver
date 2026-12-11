@@ -17,13 +17,94 @@ module fem_elasticity_3d
     use fem_elasticity_materials, only : isotropic_elastic_material, &
         anisotropic_elastic_material, elasticity_temperature_data, &
         elastic_coefficients
+    use fem_finite_strain_material, only : finite_thermal_inverse, &
+        finite_material_response
     implicit none
     private
-    public :: assemble_elasticity_3d
+    public :: assemble_elasticity_3d, assemble_finite_strain_3d
     interface assemble_elasticity_3d
         module procedure assemble_isotropic_3d, assemble_anisotropic_3d
     end interface
+    interface assemble_finite_strain_3d
+        module procedure finite_isotropic_3d, finite_anisotropic_3d
+    end interface
 contains
+! ------------------------------------------------------------------------------
+    subroutine finite_isotropic_3d(model, materials, displacement, body_force, &
+        field_name, time, tangent, residual, error, traction, volume_degree, &
+        boundary_degree, temperature_nodes, temperature_function, retry, &
+        residual_only)
+        !! Assemble a total-Lagrangian isotropic solid residual and tangent.
+        type(mesh), intent(in) :: model
+            !! Reference solid mesh.
+        type(isotropic_elastic_material), intent(in) :: materials(:)
+            !! Uniform or cell-indexed material data.
+        real(real64), intent(in) :: displacement(:), body_force(3), time
+            !! Nodal displacement, reference body force, and evaluation time.
+        character(*), intent(in) :: field_name
+            !! Displacement field name.
+        type(csr_matrix), intent(out) :: tangent
+            !! Unconstrained consistent tangent.
+        real(real64), allocatable, intent(out) :: residual(:)
+            !! Internal minus external force, including reactions.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(neumann_condition), optional, intent(in) :: traction(:)
+            !! Dead traction per reference surface area.
+        integer, optional, intent(in) :: volume_degree, boundary_degree
+            !! Reference volume and surface quadrature degrees.
+        real(real64), optional, intent(in) :: temperature_nodes(:)
+            !! Prescribed nodal temperatures.
+        class(elasticity_temperature_data), optional, intent(in) :: &
+            temperature_function
+            !! Prescribed reference-position temperature callback.
+        logical, optional, intent(out) :: retry
+            !! True for an orientation-reversing displacement trial.
+        logical, optional, intent(in) :: residual_only
+            !! Skip global tangent assembly when true.
+        call assemble_solid(model,materials,body_force,field_name,time, &
+            tangent,residual,error,traction,volume_degree,boundary_degree, &
+            temperature_nodes,temperature_function,displacement,retry, &
+            residual_only)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine finite_anisotropic_3d(model, materials, displacement, &
+        body_force, field_name, time, tangent, residual, error, traction, &
+        volume_degree, boundary_degree, temperature_nodes, &
+        temperature_function, retry, residual_only)
+        !! Assemble a total-Lagrangian anisotropic solid residual and tangent.
+        type(mesh), intent(in) :: model
+            !! Reference solid mesh.
+        type(anisotropic_elastic_material), intent(in) :: materials(:)
+            !! Uniform or cell-indexed material data.
+        real(real64), intent(in) :: displacement(:), body_force(3), time
+            !! Nodal displacement, reference body force, and evaluation time.
+        character(*), intent(in) :: field_name
+            !! Displacement field name.
+        type(csr_matrix), intent(out) :: tangent
+            !! Unconstrained consistent tangent.
+        real(real64), allocatable, intent(out) :: residual(:)
+            !! Internal minus external force, including reactions.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(neumann_condition), optional, intent(in) :: traction(:)
+            !! Dead traction per reference surface area.
+        integer, optional, intent(in) :: volume_degree, boundary_degree
+            !! Reference volume and surface quadrature degrees.
+        real(real64), optional, intent(in) :: temperature_nodes(:)
+            !! Prescribed nodal temperatures.
+        class(elasticity_temperature_data), optional, intent(in) :: &
+            temperature_function
+            !! Prescribed reference-position temperature callback.
+        logical, optional, intent(out) :: retry
+            !! True for an orientation-reversing displacement trial.
+        logical, optional, intent(in) :: residual_only
+            !! Skip global tangent assembly when true.
+        call assemble_solid(model,materials,body_force,field_name,time, &
+            tangent,residual,error,traction,volume_degree,boundary_degree, &
+            temperature_nodes,temperature_function,displacement,retry, &
+            residual_only)
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_isotropic_3d(model, materials, body_force, field_name, &
         time, matrix, rhs, error, traction, volume_degree, boundary_degree, &
@@ -92,7 +173,8 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine assemble_solid(model, materials, body_force, field_name, time, &
         matrix, rhs, error, traction, volume_degree, boundary_degree, &
-        temperature_nodes, temperature_function)
+        temperature_nodes, temperature_function, finite_state, retry, &
+        residual_only)
         !! Assemble solid stiffness, body force, thermal load and traction.
         type(mesh), intent(in) :: model
             !! Supported solid mesh.
@@ -117,6 +199,12 @@ contains
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
             !! Temperature callback, exclusive with nodal temperatures.
+        real(real64), optional, intent(in) :: finite_state(:)
+            !! Full displacement for finite-strain residual and tangent.
+        logical, optional, intent(out) :: retry
+            !! True if the trial deformation reverses orientation.
+        logical, optional, intent(in) :: residual_only
+            !! Skip global tangent assembly for a finite-strain trial.
         integer, parameter :: tetra_faces(6,4) = reshape([ &
             1,2,3,5,6,7, 1,2,4,5,9,8, &
             1,3,4,7,10,8, 2,3,4,6,10,9],[6,4])
@@ -133,23 +221,44 @@ contains
         logical, allocatable :: used(:)
         real(real64), allocatable :: shape(:), ref_grad(:,:), grad(:,:), b(:,:)
         real(real64), allocatable :: local_matrix(:,:), local_rhs(:)
+        real(real64), allocatable :: assembled_rhs(:)
         real(real64), allocatable :: volume_shape(:,:), volume_grad(:,:,:)
         real(real64), allocatable :: face_shape(:,:), face_grad(:,:,:)
         real(real64) :: c(6,6), alpha(6), thermal(6), reference_temperature
         real(real64) :: position(3), tangent(3,2), normal(3), weight, det
         real(real64) :: value, delta, load, scale
+        real(real64) :: deformation(3,3), thermal_inverse(3,3), stress(3,3)
+        real(real64) :: material_tangent(3,3,3,3), energy
         integer :: nt, nvolume, table_size, face_size, cell, kind, nn, first
         integer :: degree, face_degree, current_kind, i, j, p, k, target, slot
         integer :: nf, corners, nface, nodes(20), face_nodes(8), key(4)
         integer :: signature(3,4), material_index, index, component, fkind
-        integer :: stat
+        integer :: stat, a, z
         character(512) :: message
         character(32) :: cell_text
         character(:), allocatable :: data_error
+        logical :: vector_only, material_retry
 
+        if (present(retry)) retry = .false.
+        vector_only = .false.
+        if (present(residual_only)) vector_only = residual_only
         call model%validate(error)
         if (len(error) /= 0) return
         nt = size(model%cell_ids)
+        if (present(finite_state)) then
+            if (size(model%node_ids) > huge(nt)/3) then
+                error = 'Solid mesh exceeds displacement capacity'
+                return
+            end if
+            if (size(finite_state) /= 3*size(model%node_ids)) then
+                error = 'Solid displacement must have three DOFs per node'
+                return
+            end if
+            if (.not. all(ieee_is_finite(finite_state))) then
+                error = 'Solid displacement must be finite'
+                return
+            end if
+        end if
         if (.not. all(ieee_is_finite(model%coordinates)) .or. &
             .not. all(ieee_is_finite(body_force)) .or. &
             .not. ieee_is_finite(time) .or. len_trim(field_name) == 0) then
@@ -284,8 +393,13 @@ contains
         end if
         call map%initialize(model,3,error)
         if (len(error) /= 0) return
-        call assembler%initialize(map%size(),error)
-        if (len(error) /= 0) return
+        if (vector_only) then
+            allocate(assembled_rhs(map%size()))
+            assembled_rhs = 0d0
+        else
+            call assembler%initialize(map%size(),error)
+            if (len(error) /= 0) return
+        end if
         current_kind = 0
         do cell = 1, nt
             kind = model%cell_types(cell)
@@ -388,17 +502,63 @@ contains
                     error = 'Temperature change must be finite'
                     return
                 end if
-                local_rhs = local_rhs+weight*delta*matmul(transpose(b),thermal)
-                local_matrix = local_matrix+weight*matmul(transpose(b), &
-                    matmul(c,b))
+                if (present(finite_state)) then
+                    call finite_thermal_inverse(alpha,delta,thermal_inverse, &
+                        error)
+                    if (len(error) /= 0) return
+                    deformation = 0d0
+                    do a = 1, 3
+                        deformation(a,a) = 1d0
+                    end do
+                    do i = 1, nn
+                        do a = 1, 3
+                            deformation(a,:) = deformation(a,:) + &
+                                finite_state(3*nodes(i)-3+a)*grad(i,:)
+                        end do
+                    end do
+                    call finite_material_response(deformation,thermal_inverse, &
+                        c,stress,material_tangent,energy,error, &
+                        .not.vector_only,material_retry)
+                    if (len(error) /= 0) then
+                        if (present(retry)) retry = material_retry
+                        error = 'Elasticity cell '//trim(cell_text)//': '//error
+                        return
+                    end if
+                    do i = 1, nn
+                        do a = 1, 3
+                            local_rhs(3*i-3+a) = local_rhs(3*i-3+a) - &
+                                weight*dot_product(stress(a,:),grad(i,:))
+                            if (vector_only) cycle
+                            do j = 1, nn
+                                do z = 1, 3
+                                    local_matrix(3*i-3+a,3*j-3+z) = &
+                                        local_matrix(3*i-3+a,3*j-3+z) + &
+                                        weight*dot_product(grad(i,:),matmul( &
+                                        material_tangent(a,:,z,:),grad(j,:)))
+                                end do
+                            end do
+                        end do
+                    end do
+                else
+                    local_rhs = local_rhs+ &
+                        weight*delta*matmul(transpose(b),thermal)
+                    local_matrix = local_matrix+weight*matmul(transpose(b), &
+                        matmul(c,b))
+                end if
             end do
             if (.not. all(ieee_is_finite(local_matrix)) .or. &
                 .not. all(ieee_is_finite(local_rhs))) then
                 error = 'Solid volume contributions are not finite'
                 return
             end if
-            call assembler%add(dofs,error,local_matrix,local_rhs)
-            if (len(error) /= 0) return
+            if (vector_only) then
+                do i = 1, size(dofs)
+                    assembled_rhs(dofs(i)) = assembled_rhs(dofs(i))+local_rhs(i)
+                end do
+            else
+                call assembler%add(dofs,error,local_matrix,local_rhs)
+                if (len(error) /= 0) return
+            end if
         end do
         if (present(traction)) then
             current_kind = 0
@@ -540,12 +700,28 @@ contains
                     end if
                     call map%cell_dofs(index,dofs,error)
                     if (len(error) /= 0) return
-                    call assembler%add(dofs,error,vector=local_rhs)
-                    if (len(error) /= 0) return
+                    if (vector_only) then
+                        do i = 1, size(dofs)
+                            assembled_rhs(dofs(i)) = &
+                                assembled_rhs(dofs(i))+local_rhs(i)
+                        end do
+                    else
+                        call assembler%add(dofs,error,vector=local_rhs)
+                        if (len(error) /= 0) return
+                    end if
                 end do
             end do
         end if
-        call assembler%finalize(matrix,rhs,error)
+        if (vector_only) then
+            if (.not. all(ieee_is_finite(assembled_rhs))) then
+                error = 'Solid residual accumulation is not finite'
+                return
+            end if
+            call move_alloc(assembled_rhs,rhs)
+        else
+            call assembler%finalize(matrix,rhs,error)
+        end if
+        if (len(error) == 0 .and. present(finite_state)) rhs = -rhs
     contains
 ! ------------------------------------------------------------------------------
         subroutine face_signature(face_nodes, corner_count, face_key, result)

@@ -16,11 +16,13 @@ module fem_elasticity
     use fem_elasticity_materials, only : isotropic_elastic_material, &
         anisotropic_elastic_material, elasticity_temperature_data, &
         elastic_coefficients, plane_elastic_coefficients
+    use fem_finite_strain_material, only : finite_thermal_inverse, &
+        finite_material_response, finite_plane_stress_response
     implicit none
     private
     public :: isotropic_elastic_material, plane_stress, plane_strain
     public :: anisotropic_elastic_material, elasticity_temperature_data
-    public :: assemble_elasticity_2d
+    public :: assemble_elasticity_2d, assemble_finite_strain_2d
 
     integer, parameter :: plane_stress = 1, plane_strain = 2
         !! Plane stress and plane strain formulation identifiers.
@@ -28,7 +30,94 @@ module fem_elasticity
     interface assemble_elasticity_2d
         module procedure assemble_isotropic_2d, assemble_anisotropic_2d
     end interface
+    interface assemble_finite_strain_2d
+        module procedure finite_isotropic_2d, finite_anisotropic_2d
+    end interface
 contains
+! ------------------------------------------------------------------------------
+    subroutine finite_isotropic_2d(model, materials, formulation, thickness, &
+        displacement, body_force, field_name, time, tangent, residual, error, &
+        traction, volume_degree, boundary_degree, temperature_nodes, &
+        temperature_function, retry, residual_only)
+        !! Assemble isotropic finite-strain planar residual and tangent.
+        type(mesh), intent(in) :: model
+            !! Reference planar mesh.
+        type(isotropic_elastic_material), intent(in) :: materials(:)
+            !! Uniform or cell-indexed material data.
+        integer, intent(in) :: formulation
+            !! plane_stress or plane_strain.
+        real(real64), intent(in) :: thickness, displacement(:), body_force(2)
+            !! Reference thickness, nodal displacement, and body force.
+        real(real64), intent(in) :: time
+            !! Prescribed load and temperature evaluation time.
+        character(*), intent(in) :: field_name
+            !! Displacement field name.
+        type(csr_matrix), intent(out) :: tangent
+            !! Unconstrained consistent tangent.
+        real(real64), allocatable, intent(out) :: residual(:)
+            !! Internal minus external force, including reactions.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(neumann_condition), optional, intent(in) :: traction(:)
+            !! Dead traction per reference surface area.
+        integer, optional, intent(in) :: volume_degree, boundary_degree
+            !! Reference volume and boundary quadrature degrees.
+        real(real64), optional, intent(in) :: temperature_nodes(:)
+            !! Prescribed nodal temperatures.
+        class(elasticity_temperature_data), optional, intent(in) :: &
+            temperature_function
+            !! Prescribed reference-position temperature callback.
+        logical, optional, intent(out) :: retry
+            !! True when the trial deformation cannot be evaluated.
+        logical, optional, intent(in) :: residual_only
+            !! Skip global tangent assembly when true.
+        call assemble_planar(model,materials,formulation,thickness,body_force, &
+            field_name,time,tangent,residual,error,traction,volume_degree, &
+            boundary_degree,temperature_nodes,temperature_function, &
+            displacement,retry,residual_only)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine finite_anisotropic_2d(model, materials, formulation, thickness, &
+        displacement, body_force, field_name, time, tangent, residual, error, &
+        traction, volume_degree, boundary_degree, temperature_nodes, &
+        temperature_function, retry, residual_only)
+        !! Assemble anisotropic finite-strain planar residual and tangent.
+        type(mesh), intent(in) :: model
+            !! Reference planar mesh.
+        type(anisotropic_elastic_material), intent(in) :: materials(:)
+            !! Uniform or cell-indexed material data.
+        integer, intent(in) :: formulation
+            !! plane_stress or plane_strain.
+        real(real64), intent(in) :: thickness, displacement(:), body_force(2)
+            !! Reference thickness, nodal displacement, and body force.
+        real(real64), intent(in) :: time
+            !! Prescribed load and temperature evaluation time.
+        character(*), intent(in) :: field_name
+            !! Displacement field name.
+        type(csr_matrix), intent(out) :: tangent
+            !! Unconstrained consistent tangent.
+        real(real64), allocatable, intent(out) :: residual(:)
+            !! Internal minus external force, including reactions.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(neumann_condition), optional, intent(in) :: traction(:)
+            !! Dead traction per reference surface area.
+        integer, optional, intent(in) :: volume_degree, boundary_degree
+            !! Reference volume and boundary quadrature degrees.
+        real(real64), optional, intent(in) :: temperature_nodes(:)
+            !! Prescribed nodal temperatures.
+        class(elasticity_temperature_data), optional, intent(in) :: &
+            temperature_function
+            !! Prescribed reference-position temperature callback.
+        logical, optional, intent(out) :: retry
+            !! True when the trial deformation cannot be evaluated.
+        logical, optional, intent(in) :: residual_only
+            !! Skip global tangent assembly when true.
+        call assemble_planar(model,materials,formulation,thickness,body_force, &
+            field_name,time,tangent,residual,error,traction,volume_degree, &
+            boundary_degree,temperature_nodes,temperature_function, &
+            displacement,retry,residual_only)
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_isotropic_2d(model, materials, formulation, &
         thickness, body_force, field_name, time, matrix, rhs, error, &
@@ -103,7 +192,7 @@ contains
     subroutine assemble_planar(model, materials, formulation, &
         thickness, body_force, field_name, time, matrix, rhs, error, &
         traction, volume_degree, boundary_degree, temperature_nodes, &
-        temperature_function)
+        temperature_function, finite_state, retry, residual_only)
         !! Assemble K*u=f for plane stress or plane strain.
         !! Displacements have two DOFs per node, ordered x then y. Material
         !! arrays contain either one material or one entry per mesh cell.
@@ -141,12 +230,19 @@ contains
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
             !! Prescribed temperature callback.
+        real(real64), optional, intent(in) :: finite_state(:)
+            !! Full displacement for finite-strain residual and tangent.
+        logical, optional, intent(out) :: retry
+            !! True if the trial deformation cannot be evaluated.
+        logical, optional, intent(in) :: residual_only
+            !! Skip global tangent assembly for a finite-strain trial.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         class(reference_element), allocatable :: element, line
         type(quadrature_rule) :: rule, line_rule
         real(real64), allocatable :: shape(:), ref_grad(:,:), grad(:,:)
         real(real64), allocatable :: local_matrix(:,:), local_rhs(:), b(:,:)
+        real(real64), allocatable :: assembled_rhs(:)
         real(real64), allocatable :: volume_shape(:,:), volume_grad(:,:,:)
         real(real64), allocatable :: line_shape(:,:), line_grad(:,:,:)
         integer, allocatable :: dofs(:), edge_a(:), edge_b(:), edge_mid(:)
@@ -156,18 +252,38 @@ contains
         real(real64) :: constitutive(3,3), det, weight, full_c(6,6), alpha(6)
         real(real64) :: thermal(3), reference_temperature, temperature, delta
         real(real64) :: young, poisson, factor
+        real(real64) :: deformation(3,3), thermal_inverse(3,3), stress(3,3)
+        real(real64) :: material_tangent(3,3,3,3), energy
         real(real64) :: position(3), tangent(2), load
         integer :: nt, nvolume, edge_size, table_size, cell, kind, nn, first
         integer :: i, j, p, a, z, mid, slot, corners, degree, edge_degree
         integer :: current_kind, material_index, k, target, edge, component
-        integer :: line_kind, edge_nodes(3), nedge, stat
+        integer :: line_kind, edge_nodes(3), nedge, stat, component_row
         character(512) :: message
         character(32) :: cell_text
         character(:), allocatable :: temperature_error
+        logical :: vector_only, material_retry
 
+        if (present(retry)) retry = .false.
+        vector_only = .false.
+        if (present(residual_only)) vector_only = residual_only
         call model%validate(error)
         if (len(error) /= 0) return
         nt = size(model%cell_ids)
+        if (present(finite_state)) then
+            if (size(model%node_ids) > huge(nt)/2) then
+                error = 'Planar mesh exceeds displacement capacity'
+                return
+            end if
+            if (size(finite_state) /= 2*size(model%node_ids)) then
+                error = 'Planar displacement must have two DOFs per node'
+                return
+            end if
+            if (.not. all(ieee_is_finite(finite_state))) then
+                error = 'Planar displacement must be finite'
+                return
+            end if
+        end if
         if (formulation /= plane_stress .and. formulation /= plane_strain) then
             error = 'Elasticity formulation must be plane stress or strain'
             return
@@ -312,8 +428,13 @@ contains
         end if
         call map%initialize(model,2,error)
         if (len(error) /= 0) return
-        call assembler%initialize(map%size(),error)
-        if (len(error) /= 0) return
+        if (vector_only) then
+            allocate(assembled_rhs(map%size()))
+            assembled_rhs = 0d0
+        else
+            call assembler%initialize(map%size(),error)
+            if (len(error) /= 0) return
+        end if
         current_kind = 0
         do cell = 1, nt
             kind = model%cell_types(cell)
@@ -322,41 +443,51 @@ contains
             material_index = 1
             if (size(materials) /= 1) material_index = cell
             write(cell_text,'(i0)') model%cell_ids(cell)
-            select type (materials)
-            type is (isotropic_elastic_material)
-                if (formulation == plane_stress) then
-                    young = materials(material_index)%young
-                    poisson = materials(material_index)%poisson
-                    reference_temperature = &
-                        materials(material_index)%reference_temperature
-                    factor = materials(material_index)%expansion
-                    if (.not. ieee_is_finite(young) .or. &
-                        .not. ieee_is_finite(poisson) .or. &
-                        .not. ieee_is_finite(reference_temperature) .or. &
-                        .not. ieee_is_finite(factor) .or. young <= 0d0 .or. &
-                        poisson <= -1d0 .or. poisson >= 0.5d0) then
-                        error = 'Invalid material on cell '//trim(cell_text)
-                        return
+            if (present(finite_state)) then
+                call elastic_coefficients(materials,material_index,full_c, &
+                    alpha,reference_temperature,error)
+                if (len(error) /= 0) then
+                    error = 'Material on cell '//trim(cell_text)//': '//error
+                    return
+                end if
+            else
+                select type (materials)
+                type is (isotropic_elastic_material)
+                    if (formulation == plane_stress) then
+                        young = materials(material_index)%young
+                        poisson = materials(material_index)%poisson
+                        reference_temperature = &
+                            materials(material_index)%reference_temperature
+                        factor = materials(material_index)%expansion
+                        if (.not. ieee_is_finite(young) .or. &
+                            .not. ieee_is_finite(poisson) .or. &
+                            .not. ieee_is_finite(reference_temperature) .or. &
+                            .not. ieee_is_finite(factor) .or. &
+                            young <= 0d0 .or. poisson <= -1d0 .or. &
+                            poisson >= 0.5d0) then
+                            error = 'Invalid material on cell '//trim(cell_text)
+                            return
+                        end if
+                        constitutive = 0d0
+                        constitutive(1,1) = young/(1d0-poisson*poisson)
+                        constitutive(2,2) = constitutive(1,1)
+                        constitutive(1,2) = poisson*constitutive(1,1)
+                        constitutive(2,1) = constitutive(1,2)
+                        constitutive(3,3) = (young/(1d0+poisson))/2d0
+                        thermal = matmul(constitutive,[factor,factor,0d0])
+                    else
+                        call reduce_material()
+                        if (len(error) /= 0) return
                     end if
-                    constitutive = 0d0
-                    constitutive(1,1) = young/(1d0-poisson*poisson)
-                    constitutive(2,2) = constitutive(1,1)
-                    constitutive(1,2) = poisson*constitutive(1,1)
-                    constitutive(2,1) = constitutive(1,2)
-                    constitutive(3,3) = (young/(1d0+poisson))/2d0
-                    thermal = matmul(constitutive,[factor,factor,0d0])
-                else
+                class default
                     call reduce_material()
                     if (len(error) /= 0) return
+                end select
+                if (.not. all(ieee_is_finite(constitutive)) .or. &
+                    .not. all(ieee_is_finite(thermal))) then
+                    error = 'Invalid material matrix on cell '//trim(cell_text)
+                    return
                 end if
-            class default
-                call reduce_material()
-                if (len(error) /= 0) return
-            end select
-            if (.not. all(ieee_is_finite(constitutive)) .or. &
-                .not. all(ieee_is_finite(thermal))) then
-                error = 'Invalid material matrix on cell '//trim(cell_text)
-                return
             end if
             if (kind /= current_kind) then
                 call create_element(kind,element,error)
@@ -436,18 +567,74 @@ contains
                     error = 'Temperature change must be finite'
                     return
                 end if
-                local_rhs = local_rhs+weight*delta* &
-                    matmul(transpose(b),thermal)
-                local_matrix = local_matrix + weight* &
-                    matmul(transpose(b),matmul(constitutive,b))
+                if (present(finite_state)) then
+                    call finite_thermal_inverse(alpha,delta,thermal_inverse, &
+                        error)
+                    if (len(error) /= 0) return
+                    deformation = 0d0
+                    do component_row = 1, 3
+                        deformation(component_row,component_row) = 1d0
+                    end do
+                    do i = 1, nn
+                        a = model%connectivity(first+i-1)
+                        do component_row = 1, 2
+                            deformation(component_row,:2) = &
+                                deformation(component_row,:2) + &
+                                finite_state(2*a-2+component_row)*grad(i,:)
+                        end do
+                    end do
+                    if (formulation == plane_stress) then
+                        call finite_plane_stress_response(deformation, &
+                            thermal_inverse,full_c,stress,material_tangent, &
+                            energy,error,.not.vector_only,material_retry)
+                    else
+                        call finite_material_response(deformation, &
+                            thermal_inverse,full_c,stress,material_tangent, &
+                            energy,error,.not.vector_only,material_retry)
+                    end if
+                    if (len(error) /= 0) then
+                        if (present(retry)) retry = material_retry
+                        error = 'Elasticity cell '//trim(cell_text)//': '//error
+                        return
+                    end if
+                    do i = 1, nn
+                        do component_row = 1, 2
+                            local_rhs(2*i-2+component_row) = &
+                                local_rhs(2*i-2+component_row) - weight* &
+                                dot_product(stress(component_row,:2),grad(i,:))
+                            if (vector_only) cycle
+                            do j = 1, nn
+                                do z = 1, 2
+                                    local_matrix(2*i-2+component_row, &
+                                        2*j-2+z) = &
+                                        local_matrix(2*i-2+component_row, &
+                                        2*j-2+z) + weight*dot_product( &
+                                        grad(i,:),matmul(material_tangent( &
+                                        component_row,:2,z,:2),grad(j,:)))
+                                end do
+                            end do
+                        end do
+                    end do
+                else
+                    local_rhs = local_rhs+weight*delta* &
+                        matmul(transpose(b),thermal)
+                    local_matrix = local_matrix + weight* &
+                        matmul(transpose(b),matmul(constitutive,b))
+                end if
             end do
             if (.not. all(ieee_is_finite(local_matrix)) .or. &
                 .not. all(ieee_is_finite(local_rhs))) then
                 error = 'Elasticity volume contributions are not finite'
                 return
             end if
-            call assembler%add(dofs,error,local_matrix,local_rhs)
-            if (len(error) /= 0) return
+            if (vector_only) then
+                do i = 1, size(dofs)
+                    assembled_rhs(dofs(i)) = assembled_rhs(dofs(i))+local_rhs(i)
+                end do
+            else
+                call assembler%add(dofs,error,local_matrix,local_rhs)
+                if (len(error) /= 0) return
+            end if
         end do
         if (present(traction)) then
             current_kind = 0
@@ -562,12 +749,28 @@ contains
                     end if
                     call map%cell_dofs(edge,dofs,error)
                     if (len(error) /= 0) return
-                    call assembler%add(dofs,error,vector=local_rhs)
-                    if (len(error) /= 0) return
+                    if (vector_only) then
+                        do i = 1, size(dofs)
+                            assembled_rhs(dofs(i)) = &
+                                assembled_rhs(dofs(i))+local_rhs(i)
+                        end do
+                    else
+                        call assembler%add(dofs,error,vector=local_rhs)
+                        if (len(error) /= 0) return
+                    end if
                 end do
             end do
         end if
-        call assembler%finalize(matrix,rhs,error)
+        if (vector_only) then
+            if (.not. all(ieee_is_finite(assembled_rhs))) then
+                error = 'Planar residual accumulation is not finite'
+                return
+            end if
+            call move_alloc(assembled_rhs,rhs)
+        else
+            call assembler%finalize(matrix,rhs,error)
+        end if
+        if (len(error) == 0 .and. present(finite_state)) rhs = -rhs
     contains
 ! ------------------------------------------------------------------------------
         subroutine reduce_material()
