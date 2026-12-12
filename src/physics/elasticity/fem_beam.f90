@@ -1,0 +1,301 @@
+! Copyright (c) 2026 Jason Christopherson
+! SPDX-License-Identifier: MIT
+module fem_beam
+    !! Small-displacement, small-rotation spatial beam assembly.
+    use iso_fortran_env, only : real64
+    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
+    use linalg_sparse, only : csr_matrix
+    use fem_mesh, only : mesh, cell_line, cell_point
+    use fem_assembly, only : nodal_dof_map, csr_assembler
+    implicit none
+    private
+    public :: beam_section, beam_timoshenko, beam_euler_bernoulli
+    public :: assemble_beam_3d
+
+    integer, parameter :: beam_timoshenko = 1
+        !! Shear-deformable Timoshenko beam.
+    integer, parameter :: beam_euler_bernoulli = 2
+        !! Shear-rigid Euler--Bernoulli beam.
+
+    type :: beam_section
+        !! Uncoupled isotropic section properties in local principal axes.
+        real(real64) :: young = 0d0
+            !! Positive Young's modulus.
+        real(real64) :: shear = 0d0
+            !! Positive shear modulus.
+        real(real64) :: area = 0d0
+            !! Positive cross-sectional area.
+        real(real64) :: iy = 0d0
+            !! Positive second moment about local y.
+        real(real64) :: iz = 0d0
+            !! Positive second moment about local z.
+        real(real64) :: torsion_constant = 0d0
+            !! Positive Saint-Venant torsion constant.
+        real(real64) :: shear_area_y = 0d0
+            !! Effective local-y shear area, required for Timoshenko beams.
+        real(real64) :: shear_area_z = 0d0
+            !! Effective local-z shear area, required for Timoshenko beams.
+        real(real64) :: orientation(3) = 0d0
+            !! Global reference vector whose transverse projection defines y.
+    end type
+contains
+! ------------------------------------------------------------------------------
+    subroutine assemble_beam_3d(model, sections, formulation, matrix, rhs, &
+        error, thermal_resultants)
+        !! Assemble straight two-node beam stiffness and thermal loads.
+        type(mesh), intent(in) :: model
+            !! Spatial mesh of two-node lines and optional point cells.
+        type(beam_section), intent(in) :: sections(:)
+            !! One uniform section or one section per mesh cell position.
+        integer, intent(in) :: formulation
+            !! beam_timoshenko or beam_euler_bernoulli.
+        type(csr_matrix), intent(out) :: matrix
+            !! Unconstrained stiffness matrix, empty on failure.
+        real(real64), allocatable, intent(out) :: rhs(:)
+            !! Thermal load vector, unallocated on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        real(real64), optional, intent(in) :: thermal_resultants(:,:)
+            !! Local [axial force, torque, y moment, z moment], constant
+            !! per line: shape (4,1) or (4,number of mesh cells).
+        type(nodal_dof_map) :: map
+        type(csr_assembler) :: assembler
+        integer, allocatable :: dofs(:)
+        logical, allocatable :: used(:)
+        real(real64) :: rotation(3,3), transform(12,12), stiffness(12,12)
+        real(real64) :: global_matrix(12,12), local_rhs(12), global_rhs(12)
+        real(real64) :: direction(3), transverse(3), length, magnitude
+        real(real64) :: ea, gj, eiy, eiz, factor_y, factor_z, thermal(4)
+        integer :: i, cell, section_index, thermal_index, ncell, first, nodes(2)
+        integer :: nbeam, stat
+        character(512) :: message
+
+        error = ''
+        call model%validate(error)
+        if (len(error) /= 0) return
+        ncell = size(model%cell_ids)
+        if (size(sections) /= 1 .and. size(sections) /= ncell) then
+            error = 'Beam sections must contain one entry or one per mesh cell'
+            return
+        end if
+        if (formulation /= beam_timoshenko .and. &
+            formulation /= beam_euler_bernoulli) then
+            error = 'Unknown beam formulation'
+            return
+        end if
+        if (.not. all(ieee_is_finite(model%coordinates))) then
+            error = 'Beam coordinates must be finite'
+            return
+        end if
+        if (present(thermal_resultants)) then
+            if (size(thermal_resultants,1) /= 4 .or. &
+                (size(thermal_resultants,2) /= 1 .and. &
+                size(thermal_resultants,2) /= ncell)) then
+                error = 'Beam thermal resultants must have shape (4,1) or (4,ncell)'
+                return
+            end if
+        end if
+        allocate(used(size(model%node_ids)),stat=stat,errmsg=message)
+        if (stat /= 0) then
+            error = 'Cannot allocate beam node workspace: '//trim(message)
+            return
+        end if
+        used = .false.
+        nbeam = 0
+        do cell = 1, ncell
+            select case (model%cell_types(cell))
+            case (cell_line)
+                nbeam = nbeam+1
+                first = model%offsets(cell)
+                used(model%connectivity(first:first+1)) = .true.
+            case (cell_point)
+                cycle
+            case default
+                error = 'Beam meshes support only two-node lines and points'
+                return
+            end select
+        end do
+        if (nbeam == 0 .or. .not. all(used)) then
+            error = 'Every beam node must belong to a two-node beam'
+            return
+        end if
+        call map%initialize(model,6,error)
+        if (len(error) /= 0) return
+        call assembler%initialize(map%size(),error)
+        if (len(error) /= 0) return
+        do cell = 1, ncell
+            if (model%cell_types(cell) /= cell_line) cycle
+            section_index = 1
+            if (size(sections) /= 1) section_index = cell
+            associate(section => sections(section_index))
+                call validate_section(section,formulation,error)
+                if (len(error) /= 0) return
+                first = model%offsets(cell)
+                nodes = model%connectivity(first:first+1)
+                direction = model%coordinates(:,nodes(2))- &
+                    model%coordinates(:,nodes(1))
+                length = norm2(direction)
+                if (.not. ieee_is_finite(length) .or. length <= tiny(1d0)) then
+                    error = 'Beam length must be finite and positive'
+                    return
+                end if
+                rotation(1,:) = direction/length
+                magnitude = norm2(section%orientation)
+                if (.not. ieee_is_finite(magnitude) .or. &
+                    magnitude <= tiny(1d0)) then
+                    error = 'Beam orientation vector must be finite and nonzero'
+                    return
+                end if
+                transverse = section%orientation/magnitude
+                transverse = transverse- &
+                    dot_product(transverse,rotation(1,:))*rotation(1,:)
+                magnitude = norm2(transverse)
+                if (.not. ieee_is_finite(magnitude) .or. &
+                    magnitude <= 128d0*epsilon(1d0)) then
+                    error = 'Beam orientation vector is parallel to its axis'
+                    return
+                end if
+                rotation(2,:) = transverse/magnitude
+                rotation(3,:) = cross_product(rotation(1,:),rotation(2,:))
+                ea = section%young*section%area
+                gj = section%shear*section%torsion_constant
+                eiy = section%young*section%iy
+                eiz = section%young*section%iz
+                factor_y = 1d0
+                factor_z = 1d0
+                if (formulation == beam_timoshenko) then
+                    factor_y = 1d0/(1d0+ &
+                        12d0*(eiz/length)/length/ &
+                        (section%shear*section%shear_area_y))
+                    factor_z = 1d0/(1d0+ &
+                        12d0*(eiy/length)/length/ &
+                        (section%shear*section%shear_area_z))
+                end if
+                if (.not. all(ieee_is_finite([ea,gj,eiy,eiz, &
+                    factor_y,factor_z])) .or. &
+                    min(ea,gj,eiy,eiz,factor_y,factor_z) <= 0d0) then
+                    error = 'Beam stiffness is not representable'
+                    return
+                end if
+                stiffness = 0d0
+                call add_axial(stiffness,1,7,ea/length)
+                call add_axial(stiffness,4,10,gj/length)
+                call add_bending(stiffness,[2,6,8,12],eiz,length, &
+                    factor_y,1d0)
+                call add_bending(stiffness,[3,5,9,11],eiy,length, &
+                    factor_z,-1d0)
+                thermal = 0d0
+                if (present(thermal_resultants)) then
+                    thermal_index = 1
+                    if (size(thermal_resultants,2) /= 1) thermal_index = cell
+                    thermal = thermal_resultants(:,thermal_index)
+                    if (.not. all(ieee_is_finite(thermal))) then
+                        error = 'Beam thermal resultants must be finite'
+                        return
+                    end if
+                end if
+                local_rhs = 0d0
+                local_rhs([1,4,5,6]) = -thermal
+                local_rhs([7,10,11,12]) = thermal
+                transform = 0d0
+                do i = 0, 3
+                    transform(3*i+1:3*i+3,3*i+1:3*i+3) = rotation
+                end do
+                global_matrix = matmul(transpose(transform), &
+                    matmul(stiffness,transform))
+                global_rhs = matmul(transpose(transform),local_rhs)
+                if (.not. all(ieee_is_finite(global_matrix)) .or. &
+                    .not. all(ieee_is_finite(global_rhs))) then
+                    error = 'Beam element contributions are not finite'
+                    return
+                end if
+                call map%cell_dofs(cell,dofs,error)
+                if (len(error) /= 0) return
+                call assembler%add(dofs,error,global_matrix,global_rhs)
+                if (len(error) /= 0) return
+            end associate
+        end do
+        call assembler%finalize(matrix,rhs,error)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine validate_section(section, formulation, error)
+        !! Check positive finite section properties.
+        type(beam_section), intent(in) :: section
+            !! Section to validate.
+        integer, intent(in) :: formulation
+            !! Requested beam theory.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        real(real64) :: values(6)
+
+        error = ''
+        values = [section%young,section%shear,section%area, &
+            section%iy,section%iz,section%torsion_constant]
+        if (.not. all(ieee_is_finite(values)) .or. any(values <= 0d0) .or. &
+            .not. all(ieee_is_finite(section%orientation))) then
+            error = 'Beam section properties must be finite and positive'
+            return
+        end if
+        if (formulation == beam_timoshenko) then
+            if (.not. all(ieee_is_finite([section%shear_area_y, &
+                section%shear_area_z])) .or. &
+                min(section%shear_area_y,section%shear_area_z) <= 0d0) &
+                error = 'Timoshenko beam effective shear areas must be positive'
+        end if
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine add_axial(stiffness, first, second, coefficient)
+        !! Add a two-node extension or torsion contribution.
+        real(real64), intent(inout) :: stiffness(12,12)
+            !! Local beam stiffness matrix.
+        integer, intent(in) :: first
+            !! First local DOF.
+        integer, intent(in) :: second
+            !! Second local DOF.
+        real(real64), intent(in) :: coefficient
+            !! Positive stiffness per unit length.
+
+        stiffness(first,first) = coefficient
+        stiffness(second,second) = coefficient
+        stiffness(first,second) = -coefficient
+        stiffness(second,first) = -coefficient
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine add_bending(stiffness, indices, rigidity, length, factor, sign)
+        !! Add the exact static prismatic beam bending stiffness.
+        real(real64), intent(inout) :: stiffness(12,12)
+            !! Local beam stiffness matrix.
+        integer, intent(in) :: indices(4)
+            !! Transverse and rotational DOFs at each endpoint.
+        real(real64), intent(in) :: rigidity
+            !! E times second moment about the bending axis.
+        real(real64), intent(in) :: length
+            !! Positive beam length.
+        real(real64), intent(in) :: factor
+            !! 1/(1+12*EI/(G*As*L**2)); one for Euler--Bernoulli.
+        real(real64), intent(in) :: sign
+            !! Sign relating section rotation to transverse slope.
+        real(real64) :: a, b, c, d, block(4,4)
+
+        a = 12d0*((rigidity/length)/length)/length*factor
+        b = sign*6d0*(rigidity/length)/length*factor
+        c = (rigidity/length)*(1d0+3d0*factor)
+        d = (rigidity/length)*(-1d0+3d0*factor)
+        block = reshape([a,b,-a,b, b,c,-b,d, &
+            -a,-b,a,-b, b,d,-b,c],[4,4])
+        stiffness(indices,indices) = block
+    end subroutine
+! ------------------------------------------------------------------------------
+    function cross_product(a, b) result(c)
+        !! Return the three-dimensional vector cross product.
+        real(real64), intent(in) :: a(3)
+            !! First vector.
+        real(real64), intent(in) :: b(3)
+            !! Second vector.
+        real(real64) :: c(3)
+            !! Cross product a cross b.
+
+        c = [a(2)*b(3)-a(3)*b(2),a(3)*b(1)-a(1)*b(3), &
+            a(1)*b(2)-a(2)*b(1)]
+    end function
+end module

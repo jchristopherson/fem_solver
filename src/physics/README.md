@@ -1,5 +1,48 @@
 # Physics
 
+## Spatial small-strain beams
+
+`assemble_beam_3d` assembles an unconstrained static stiffness matrix for
+straight two-node `cell_line` beams in three dimensions. Select
+`beam_timoshenko` for transverse shear deformation or
+`beam_euler_bernoulli` for the shear-rigid slender-beam theory. The
+Timoshenko element uses the exact static prismatic-member stiffness and
+avoids the slender-limit shear locking of an equal-order fully integrated
+element. Displacements and rotations must remain small; geometric
+nonlinearity, nonlinear materials, beam mass and dynamics are not implemented.
+
+Each node has six global DOFs, in order `ux, uy, uz, rx, ry, rz`. The local
+beam x-axis points from the first line node to the second. Its local y-axis is
+the normalized projection of `beam_section%orientation` onto the plane
+perpendicular to x; local z is x cross y. Orientation must not be parallel to
+the beam. Supply either one section for all lines or one per mesh cell array
+position, including any point cells. All mesh nodes must belong to a beam;
+other cell types and quadratic or curved beams are not supported.
+
+Each section specifies positive `young`, `shear`, `area`, principal
+`iy` and `iz`, and Saint-Venant `torsion_constant`. `iy` and `iz` are second
+moments about the corresponding local axes. Timoshenko beams also require
+positive effective `shear_area_y` and `shear_area_z` (section area multiplied
+by the appropriate shear correction factor). Euler--Bernoulli beams do not use
+the shear areas. The section is prismatic, isotropic, and uncoupled in its
+principal axes; shear-center offsets, warping and coupled section behavior
+are not modeled.
+
+Optional `thermal_resultants` has shape `(4,1)` or `(4,number of mesh cells)`
+and contains local `[N, Mx, My, Mz]` thermal generalized stress resultants,
+constant within each line. These give equivalent nodal loads `-resultant` at
+the first node and `+resultant` at the second, on local axial translation and
+the three local rotation DOFs. For a uniform temperature change,
+`N=young*area*expansion*(T-Tref)` and moments are zero. Nonuniform
+cross-section temperatures can produce moments; callers must compute those
+resultants consistently with their material, reference temperature, section
+orientation and thermal field. Temperature transfer between different meshes
+is not provided. For thermal variation along a beam, use per-cell resultants
+and refine the beam discretization. Applied nodal forces and moments are
+added to the returned RHS; constraints and linear solve use the kernel
+interfaces. The [beam example](../../examples/beam_cantilever.f90)
+demonstrates a point-loaded and thermally expanding cantilever.
+
 ## Thermal conduction and heat transfer
 
 `thermal_problem` provides a thermal interpretation of the scalar diffusion
