@@ -15,7 +15,7 @@ if(NOT TARGET autodiff::autodiff)
 endif()
 
 if (NOT TARGET diffeq::diffeq)
-  find_dependency(diffeq 3.3 CONFIG)
+  find_dependency(diffeq 3.4 CONFIG)
 endif()
 
 if(NOT TARGET "@PROJECT_NAME@::@PROJECT_NAME@")

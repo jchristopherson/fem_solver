@@ -32,7 +32,7 @@ if(NOT autodiff_FOUND)
   FetchContent_MakeAvailable(autodiff)
 endif()
 
-find_package(diffeq 3.3 CONFIG QUIET)
+find_package(diffeq 3.4 CONFIG QUIET)
 if (NOT diffeq_FOUND)
   FetchContent_Declare(
     diffeq

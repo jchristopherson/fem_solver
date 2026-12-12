@@ -22,11 +22,8 @@ target_link_libraries(finite_strain_elasticity PRIVATE ${PROJECT_NAME})
 set_target_properties(steady_diffusion piecewise_diffusion
     neumann_tensor_diffusion tetrahedral_diffusion
     quadratic_hexahedral_diffusion nonlinear_diffusion
-    planar_elasticity solid_thermal_expansion PROPERTIES
+    planar_elasticity solid_thermal_expansion finite_strain_elasticity PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
-)
-set_target_properties(finite_strain_elasticity PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/finite_strain_bin"
 )
 
 if(BUILD_TESTING)
