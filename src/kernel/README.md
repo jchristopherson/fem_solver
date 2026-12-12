@@ -172,8 +172,18 @@ interpolation to physical XY derivatives. It takes coordinates with shape
 returns gradients in that same shape and the positive Jacobian determinant.
 The caller selects the reference point and performs quadrature. The routine
 rejects nonfinite inputs, inconsistent dimensions, inverted or numerically
-singular mappings, and unrepresentable outputs. It does not map surfaces
-embedded in 3D or apply any axisymmetric measure.
+singular mappings, and unrepresentable outputs. It does not apply any
+axisymmetric measure.
+
+`map_gradients_surface` maps reference derivatives for a surface embedded in
+3D. It returns Cartesian tangential gradients, the two reference tangents,
+their oriented unit normal and the positive surface integration factor.
+The normal direction follows the cross product of the first tangent with the
+second; unlike a solid Jacobian, its orientation cannot be judged without
+an external reference direction. Degenerate and numerically singular
+surfaces are rejected at the supplied point; the caller must check geometry
+and consistent orientation throughout the element. This mapping alone does
+not implement shell mechanics.
 
 `map_gradients_3d` provides the corresponding mapping for solid cells, with
 coordinate shape `(3, node_count)` and gradient shape `(node_count, 3)`.

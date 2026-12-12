@@ -10,7 +10,7 @@ module fem_beam
     implicit none
     private
     public :: beam_section, beam_timoshenko, beam_euler_bernoulli
-    public :: assemble_beam_3d
+    public :: assemble_beam_3d, assemble_beam_mass_3d
 
     integer, parameter :: beam_timoshenko = 1
         !! Shear-deformable Timoshenko beam.
@@ -58,6 +58,51 @@ contains
         real(real64), optional, intent(in) :: thermal_resultants(:,:)
             !! Local [axial force, torque, y moment, z moment], constant
             !! per line: shape (4,1) or (4,number of mesh cells).
+
+        call assemble_beam_system(model,sections,formulation,matrix,rhs, &
+            error,thermal_resultants)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine assemble_beam_mass_3d(model, sections, formulation, density, &
+        matrix, error)
+        !! Assemble reference translational and rotary consistent beam mass.
+        type(mesh), intent(in) :: model
+            !! Spatial mesh of two-node lines and optional point cells.
+        type(beam_section), intent(in) :: sections(:)
+            !! One uniform section or one section per mesh cell position.
+        integer, intent(in) :: formulation
+            !! beam_timoshenko or beam_euler_bernoulli.
+        real(real64), intent(in) :: density(:)
+            !! Positive mass density per volume, uniform or per mesh cell.
+        type(csr_matrix), intent(out) :: matrix
+            !! Unconstrained consistent mass matrix, empty on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        real(real64), allocatable :: unused(:)
+
+        call assemble_beam_system(model,sections,formulation,matrix,unused, &
+            error,density=density)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine assemble_beam_system(model, sections, formulation, matrix, rhs, &
+        error, thermal_resultants, density)
+        !! Assemble stiffness or consistent mass through common beam geometry.
+        type(mesh), intent(in) :: model
+            !! Spatial mesh of two-node lines and optional point cells.
+        type(beam_section), intent(in) :: sections(:)
+            !! One uniform section or one section per mesh cell position.
+        integer, intent(in) :: formulation
+            !! beam_timoshenko or beam_euler_bernoulli.
+        type(csr_matrix), intent(out) :: matrix
+            !! Unconstrained assembled matrix, empty on failure.
+        real(real64), allocatable, intent(out) :: rhs(:)
+            !! Thermal or zero load vector, unallocated on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        real(real64), optional, intent(in) :: thermal_resultants(:,:)
+            !! Constant local thermal resultants, uniform or per cell.
+        real(real64), optional, intent(in) :: density(:)
+            !! If present, assemble mass using this uniform or per-cell density.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         integer, allocatable :: dofs(:)
@@ -67,7 +112,7 @@ contains
         real(real64) :: direction(3), transverse(3), length, magnitude
         real(real64) :: ea, gj, eiy, eiz, factor_y, factor_z, thermal(4)
         integer :: i, cell, section_index, thermal_index, ncell, first, nodes(2)
-        integer :: nbeam, stat
+        integer :: nbeam, stat, density_index
         character(512) :: message
 
         error = ''
@@ -93,6 +138,12 @@ contains
                 size(thermal_resultants,2) /= ncell)) then
                 error = 'Beam thermal resultants must have shape (4,1) or (4,ncell)'
                 return
+            end if
+            if (present(density)) then
+                if (size(density) /= 1 .and. size(density) /= ncell) then
+                    error = 'Beam density must contain one entry or one per mesh cell'
+                    return
+                end if
             end if
         end if
         allocate(used(size(model%node_ids)),stat=stat,errmsg=message)
@@ -184,6 +235,18 @@ contains
                     factor_y,1d0)
                 call add_bending(stiffness,[3,5,9,11],eiy,length, &
                     factor_z,-1d0)
+                if (present(density)) then
+                    density_index = 1
+                    if (size(density) /= 1) density_index = cell
+                    if (.not. ieee_is_finite(density(density_index)) .or. &
+                        density(density_index) <= 0d0) then
+                        error = 'Beam density must be finite and positive'
+                        return
+                    end if
+                    call element_mass(section,length,factor_y,factor_z, &
+                        density(density_index),stiffness,error)
+                    if (len(error) /= 0) return
+                end if
                 thermal = 0d0
                 if (present(thermal_resultants)) then
                     thermal_index = 1
@@ -216,6 +279,92 @@ contains
             end associate
         end do
         call assembler%finalize(matrix,rhs,error)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine element_mass(section, length, factor_y, factor_z, density, &
+        mass, error)
+        !! Integrate translational and rotary kinetic energy over a straight beam.
+        type(beam_section), intent(in) :: section
+            !! Section geometry and material properties.
+        real(real64), intent(in) :: length
+            !! Positive beam length.
+        real(real64), intent(in) :: factor_y
+            !! Timoshenko interpolation factor for local-y displacement.
+        real(real64), intent(in) :: factor_z
+            !! Timoshenko interpolation factor for local-z displacement.
+        real(real64), intent(in) :: density
+            !! Positive mass density per reference volume.
+        real(real64), intent(out) :: mass(12,12)
+            !! Local consistent mass matrix.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        real(real64), parameter :: points(4) = [ &
+            0.0694318442029737124d0, 0.330009478207571868d0, &
+            0.669990521792428132d0, 0.930568155797026288d0]
+        real(real64), parameter :: weights(4) = [ &
+            0.173927422568726929d0, 0.326072577431273071d0, &
+            0.326072577431273071d0, 0.173927422568726929d0]
+        real(real64) :: trans(3,12), angular(3,12), shape(4), rot(4)
+        real(real64) :: linear(2), weight, mass_per_length, inertia(3)
+        integer :: q
+
+        error = ''
+        mass = 0d0
+        mass_per_length = density*section%area
+        inertia = density*[section%iy+section%iz,section%iy,section%iz]
+        if (.not. ieee_is_finite(mass_per_length) .or. &
+            .not. all(ieee_is_finite(inertia)) .or. &
+            mass_per_length <= 0d0 .or. any(inertia <= 0d0)) then
+            error = 'Beam mass properties are not representable'
+            return
+        end if
+        do q = 1, 4
+            trans = 0d0
+            angular = 0d0
+            linear = [1d0-points(q),points(q)]
+            trans(1,[1,7]) = linear
+            angular(1,[4,10]) = linear
+            call bending_shapes(points(q),length,factor_y,shape,rot)
+            trans(2,[2,6,8,12]) = shape
+            angular(3,[2,6,8,12]) = rot
+            call bending_shapes(points(q),length,factor_z,shape,rot)
+            trans(3,[3,5,9,11]) = shape*[1d0,-1d0,1d0,-1d0]
+            angular(2,[3,5,9,11]) = rot*[-1d0,1d0,-1d0,1d0]
+            weight = weights(q)*length
+            mass = mass + weight*(mass_per_length* &
+                matmul(transpose(trans),trans) + &
+                matmul(transpose(angular),spread(inertia,2,12)*angular))
+        end do
+        if (.not. all(ieee_is_finite(mass))) &
+            error = 'Beam mass matrix is not finite'
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine bending_shapes(x, length, factor, shape, rotation)
+        !! Evaluate exact static beam displacement and rotation interpolation.
+        real(real64), intent(in) :: x
+            !! Normalized axial coordinate between zero and one.
+        real(real64), intent(in) :: length
+            !! Positive beam length.
+        real(real64), intent(in) :: factor
+            !! Shear interpolation factor, one for Euler--Bernoulli.
+        real(real64), intent(out) :: shape(4)
+            !! Transverse displacement interpolation.
+        real(real64), intent(out) :: rotation(4)
+            !! Cross-section rotation interpolation.
+        real(real64) :: linear, h
+
+        linear = 1d0-factor
+        h = x*x*(3d0-2d0*x)
+        shape(1) = factor*(1d0-h)+linear*(1d0-x)
+        shape(3) = factor*h+linear*x
+        shape(2) = length*(factor*x*(1d0-x)**2 + &
+            linear*x*(1d0-x)/2d0)
+        shape(4) = length*(-factor*x*x*(1d0-x) - &
+            linear*x*(1d0-x)/2d0)
+        rotation(1) = factor*6d0*x*(x-1d0)/length
+        rotation(3) = -rotation(1)
+        rotation(2) = factor*(1d0-4d0*x+3d0*x*x)+linear*(1d0-x)
+        rotation(4) = factor*(-2d0*x+3d0*x*x)+linear*x
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine validate_section(section, formulation, error)

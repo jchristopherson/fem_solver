@@ -9,7 +9,7 @@ straight two-node `cell_line` beams in three dimensions. Select
 Timoshenko element uses the exact static prismatic-member stiffness and
 avoids the slender-limit shear locking of an equal-order fully integrated
 element. Displacements and rotations must remain small; geometric
-nonlinearity, nonlinear materials, beam mass and dynamics are not implemented.
+nonlinearity and nonlinear materials are not implemented.
 
 Each node has six global DOFs, in order `ux, uy, uz, rx, ry, rz`. The local
 beam x-axis points from the first line node to the second. Its local y-axis is
@@ -42,6 +42,31 @@ and refine the beam discretization. Applied nodal forces and moments are
 added to the returned RHS; constraints and linear solve use the kernel
 interfaces. The [beam example](../../examples/beam_cantilever.f90)
 demonstrates a point-loaded and thermally expanding cantilever.
+
+### Small-strain beam dynamics
+
+`assemble_beam_mass_3d` assembles a consistent reference mass matrix using
+the beam's axial, torsional and bending interpolation. Supply a positive
+mass density per unit volume as an array of length one or one per mesh cell
+position. Translational inertia uses `density*area`; rotary inertia uses
+`density*iy`, `density*iz`, and `density*(iy+iz)` about the local x axis.
+This assumes uniform density over each cross-section, principal centroidal
+axes, and no translational--rotational inertia coupling. Both formulations
+include rotary inertia; the Euler--Bernoulli option is therefore a Rayleigh
+beam in dynamics. Timoshenko interpolation includes its shear factor.
+
+Set `beam_dynamic_problem%stiffness` and `%load` to the stiffness and RHS
+returned by `assemble_beam_3d`; add constant applied nodal loads to `%load`.
+Optional `varying_load` extends `beam_dynamic_load` and returns an additional
+full finite nodal vector at the requested time, with an allocated empty error
+string on success. A time-dependent prescribed thermal load can be assembled
+externally and returned by this callback. Callback evaluation must not commit
+state. The resulting problem and mass can be passed to the existing
+generalized-alpha or BDF dynamics integrators, with fixed affine constraints.
+Generalized-alpha requires equilibrium-consistent initial acceleration; BDF
+does not. Both assume constant mass and can accept constant damping.
+See the [beam dynamics example](../../examples/beam_dynamics.f90).
+This is small-rotation dynamics, not a finite-rotation inertia formulation.
 
 ## Thermal conduction and heat transfer
 

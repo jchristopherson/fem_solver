@@ -1,13 +1,47 @@
 ! Copyright (c) 2026 Jason Christopherson
 ! SPDX-License-Identifier: MIT
+module beam_test_loads
+    !! Time-dependent load callback for beam dynamics tests.
+    use iso_fortran_env, only : real64
+    use fem_physics, only : beam_dynamic_load
+    implicit none
+    type, extends(beam_dynamic_load) :: ramp_load
+        !! Linearly increasing axial nodal load.
+    contains
+        procedure :: evaluate => evaluate_ramp
+    end type
+contains
+    subroutine evaluate_ramp(this, time, load, error)
+        !! Evaluate the applied axial load at the second node.
+        class(ramp_load), intent(in) :: this
+            !! Load object.
+        real(real64), intent(in) :: time
+            !! Current evaluation time.
+        real(real64), allocatable, intent(out) :: load(:)
+            !! Full beam nodal load vector.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success.
+
+        allocate(load(12),source=0d0)
+        load(7) = 2d0*time
+        error = ''
+    end subroutine
+end module
+
 program fem_beam_tests
     !! Test spatial small-strain beam mechanics and thermal loads.
     use iso_fortran_env, only : real64, int64
     use linalg_sparse, only : csr_matrix, csr_to_dense
+    use diffeq, only : bdf
     use fem_kernel, only : mesh, cell_line, cell_point, apply_dirichlet_dofs, &
-        csr_gmres_solver, iterative_solver_info
+        csr_gmres_solver, iterative_solver_info, nonlinear_ok, &
+        constraint_manager, newton_solver, generalized_alpha_options, &
+        generalized_alpha_info, integrate_generalized_alpha, &
+        integrate_bdf_dynamics
     use fem_physics, only : beam_section, beam_timoshenko, &
-        beam_euler_bernoulli, assemble_beam_3d
+        beam_euler_bernoulli, assemble_beam_3d, assemble_beam_mass_3d, &
+        beam_dynamic_problem
+    use beam_test_loads, only : ramp_load
     implicit none
 
     call test_cantilever(beam_timoshenko)
@@ -17,6 +51,8 @@ program fem_beam_tests
     call test_multiple_elements()
     call test_slender()
     call test_invalid()
+    call test_mass_and_dynamics(beam_timoshenko)
+    call test_mass_and_dynamics(beam_euler_bernoulli)
 contains
 ! ------------------------------------------------------------------------------
     subroutine setup(model, section)
@@ -41,6 +77,100 @@ contains
         section%shear_area_y = 2d0
         section%shear_area_z = 1d0
         section%orientation = [0d0,1d0,0d0]
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_mass_and_dynamics(formulation)
+        !! Check rigid-motion inertia and an analytical axial transient.
+        integer, intent(in) :: formulation
+            !! Beam formulation under test.
+        type(mesh) :: model
+        type(beam_section) :: section
+        type(beam_dynamic_problem) :: problem
+        type(csr_matrix) :: mass
+        type(constraint_manager) :: constraints
+        type(csr_gmres_solver) :: linear
+        type(newton_solver) :: newton
+        type(generalized_alpha_options) :: options
+        type(generalized_alpha_info) :: info
+        type(bdf) :: bdf_solver
+        real(real64), allocatable :: dense(:,:), times(:), us(:,:), &
+            vs(:,:), accelerations(:,:)
+        real(real64) :: velocity(12), displacement(12), acceleration(12), &
+            force(12), omega, expected
+        integer :: i, status
+        character(:), allocatable :: error
+
+        call setup(model,section)
+        call assemble_beam_mass_3d(model,[section],formulation,[2d0],mass,error)
+        call require(error == '', 'assemble consistent beam mass: '//error)
+        dense = csr_to_dense(mass)
+        call require(maxval(abs(dense-transpose(dense))) < 1d-11, &
+            'beam mass is symmetric')
+        if (formulation == beam_euler_bernoulli) then
+            expected = 2d0*section%area*2d0*156d0/420d0 + &
+                2d0*section%iz*6d0/(5d0*2d0)
+            call require(abs(dense(2,2)-expected) < 1d-10, &
+                'Euler--Bernoulli bending and rotary consistent mass')
+        end if
+        do i = 1, 3
+            velocity = 0d0
+            velocity(i) = 1d0
+            velocity(i+6) = 1d0
+            call require(abs(dot_product(velocity,matmul(dense,velocity))- &
+                2d0*section%area*2d0) < 1d-10, &
+                'uniform translational inertia')
+        end do
+        velocity = 0d0
+        velocity(6) = 1d0
+        velocity(8) = 2d0
+        velocity(12) = 1d0
+        expected = 2d0*(section%area*2d0**3/3d0+section%iz*2d0)
+        call require(abs(dot_product(velocity,matmul(dense,velocity))- &
+            expected) < 1d-10, 'rigid beam rotation includes rotary inertia')
+        velocity = 0d0
+        velocity(4) = 1d0
+        velocity(10) = 1d0
+        expected = 2d0*(section%iy+section%iz)*2d0
+        call require(abs(dot_product(velocity,matmul(dense,velocity))- &
+            expected) < 1d-10, 'torsional mass uses polar area moment')
+        call assemble_beam_3d(model,[section],formulation,problem%stiffness, &
+            problem%load,error)
+        call require(error == '', 'assemble dynamic stiffness: '//error)
+        allocate(ramp_load :: problem%varying_load)
+        call problem%residual(0.25d0,spread(0d0,1,12),force,status,error)
+        call require(error == '' .and. status == nonlinear_ok .and. &
+            abs(force(7)+0.5d0) < 1d-12, 'time-dependent beam load')
+        deallocate(problem%varying_load)
+        call constraints%initialize_relations(12,[1,2,3,4,5,6,8,9,10,11,12], &
+            spread(0d0,1,11),spread(1,1,12),[integer ::], &
+            [real(real64) ::],error)
+        call require(error == '', 'initialize dynamic beam constraints: '//error)
+        displacement = 0d0
+        displacement(7) = 0.01d0
+        velocity = 0d0
+        acceleration = 0d0
+        omega = sqrt(3d0*section%young/(2d0*2d0**2))
+        acceleration(7) = -omega**2*displacement(7)
+        linear%relative_tolerance = 1d-12
+        newton%absolute_tolerance = 1d-11
+        options%adaptive = .false.
+        options%step = 1d0/1024d0
+        call integrate_generalized_alpha(problem,mass,constraints,linear, &
+            newton,options,[0d0,0.125d0],displacement,velocity,acceleration, &
+            times,us,vs,accelerations,info,error)
+        call require(error == '', 'integrate beam generalized-alpha: '//error)
+        expected = 0.01d0*cos(omega*0.125d0)
+        call require(abs(us(7,size(times))-expected) < 1d-7, &
+            'beam axial oscillator trajectory')
+        call bdf_solver%set_absolute_tolerance(1d-10)
+        call bdf_solver%set_relative_tolerance(1d-9)
+        call integrate_bdf_dynamics(problem,mass,constraints,bdf_solver, &
+            [0d0,0.125d0],displacement,velocity,times,us,vs,error)
+        call require(error == '', 'integrate beam BDF: '//error)
+        call require(abs(us(7,size(times))-expected) < 1d-7, &
+            'BDF beam axial oscillator trajectory')
+        call assemble_beam_mass_3d(model,[section],formulation,[0d0],mass,error)
+        call require(index(error,'density') > 0, 'reject invalid beam density')
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_cantilever(formulation)
