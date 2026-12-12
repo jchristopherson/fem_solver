@@ -535,7 +535,7 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine assemble_nonlinear_diffusion(model, conductivity, source, &
         state, field_name, time, tangent, residual, error, neumann, robin, &
-        boundary_degree, volume_degree)
+        boundary_degree, volume_degree, retry)
         !! Assemble the full residual and consistent tangent for -div(k(u)
         !! grad u) = source. Essential constraints are not applied. The mesh,
         !! boundary, quadrature and failure contracts match field assembly.
@@ -565,11 +565,14 @@ contains
             !! Boundary quadrature degree; see assemble_diffusion.
         integer, optional, intent(in) :: volume_degree
             !! Volume quadrature degree; see assemble_diffusion_with_fields.
+        logical, optional, intent(out) :: retry
+            !! True for a finite nonpositive trial conductivity.
         type(constant_diffusion_data) :: unused_scalar
 
         call assemble_diffusion_core(model,unused_scalar,source,field_name, &
             time,tangent,residual,error,neumann,robin,boundary_degree, &
-            volume_degree,.false.,nonlinear=conductivity,state=state)
+            volume_degree,.false.,nonlinear=conductivity,state=state, &
+            retry=retry)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine report_diffusion(model, source, state, field_name, time, &

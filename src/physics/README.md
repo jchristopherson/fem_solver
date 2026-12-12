@@ -321,6 +321,46 @@ $M_{ij}=\int_\Omega cN_iN_j\,d\Omega$ for a transient diffusion formulation.
 Pass a `scalar_diffusion_data` coefficient and an evaluation time. Its
 sampled values must be finite and positive. The mesh and coefficient rules
 match field-based diffusion assembly; no essential constraints are applied.
+
+### Transient diffusion
+
+`solve_transient_diffusion` integrates
+$c(x,t)u_t-\nabla\cdot(K\nabla u)=f$ with DIFFEQ 3.4 BDF, using the
+consistent capacity matrix and sparse Newton systems. Populate a
+`transient_diffusion_problem` with a mesh, `field_name`, positive `capacity`,
+`source`, and exactly one of scalar `conductivity`, planar `tensor`, 3D
+`tensor_3d`, or state-dependent scalar `nonlinear` conductivity. Optional
+Neumann and Robin data and quadrature degrees follow the steady diffusion
+rules. Capacity, conductivity, source and boundary data are evaluated at
+the current time; capacity is independent of the state.
+
+Pass an initialized kernel `constraint_manager`, initial nodal values, a
+caller-configured `diffeq::bdf`, and strictly increasing finite times.
+Constraints are **fixed affine relations** for the whole integration,
+including prescribed values; time-dependent essential conditions are not
+implemented. The initial state must satisfy them, and at least one free
+coordinate is required. No zero-mean gauge is imposed on a transient
+pure-Neumann problem: the initial condition determines its mean. A fixed
+constraint transform $u=g+Cq$ gives $C^TMC\,\dot q=C^T(f-Ku)$.
+
+With exactly two times, the output contains the initial state and accepted
+BDF points through the final time. With more than two, output is interpolated
+at the supplied times. `output_times` has one entry per solution and
+`values(:,i)` contains the full nodal state at that time. The BDF object's
+previous output is cleared before each call. Check the returned error and
+`get_integration_successful()`; on failure both output arrays are
+unallocated. Callback diagnostics and BDF status codes are included in the
+error. A finite nonpositive nonlinear trial conductivity is marked
+recoverable by the callback, but DIFFEQ 3.4 propagates that failure to the
+caller rather than automatically retrying it.
+
+The current implementation reassembles coefficients and natural loads on
+callback evaluations, including the capacity at each corrector evaluation;
+this permits time-dependent data but may be expensive for large models.
+Discontinuous time data may require separate integration intervals, with
+consistent initial states and any changed constraints rebuilt between calls.
+The [transient diffusion example](../../examples/transient_diffusion.f90)
+demonstrates a constrained analytical decay.
 `volume_degree` defaults to 2 for linear cells and 4 for quadratic cells and
 may be increased to 13. As with other isoparametric integrals, variable
 coefficients or distorted geometry can require higher quadrature degrees.

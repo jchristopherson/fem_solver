@@ -1,6 +1,7 @@
 set(FEM_PHYSICS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion_nonlinear.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion_transient.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion_neumann.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity_materials.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_finite_strain_material.f90

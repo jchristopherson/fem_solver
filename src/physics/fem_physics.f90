@@ -2,6 +2,7 @@ module fem_physics
     !! An umbrella module for the FEM_SOLVER physics functionallity.,
     use fem_diffusion
     use fem_diffusion_nonlinear
+    use fem_diffusion_transient
     use fem_diffusion_neumann
     use fem_elasticity
     use fem_elasticity_3d
