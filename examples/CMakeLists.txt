@@ -23,13 +23,18 @@ add_executable(transient_diffusion transient_diffusion.f90)
 target_link_libraries(transient_diffusion PRIVATE ${PROJECT_NAME})
 add_executable(transient_elasticity transient_elasticity.f90)
 target_link_libraries(transient_elasticity PRIVATE ${PROJECT_NAME})
+add_executable(joule_heating joule_heating.f90)
+target_link_libraries(joule_heating PRIVATE ${PROJECT_NAME})
+add_executable(steady_thermal steady_thermal.f90)
+target_link_libraries(steady_thermal PRIVATE ${PROJECT_NAME})
 
 # Keep executables with their runtime DLLs, away from older build-tree copies.
 set_target_properties(steady_diffusion piecewise_diffusion
     neumann_tensor_diffusion tetrahedral_diffusion
     quadratic_hexahedral_diffusion nonlinear_diffusion
     planar_elasticity solid_thermal_expansion finite_strain_elasticity
-    mixed_hyperelastic transient_diffusion transient_elasticity PROPERTIES
+    mixed_hyperelastic transient_diffusion transient_elasticity joule_heating
+    steady_thermal PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
 )
 
@@ -56,6 +61,10 @@ if(BUILD_TESTING)
     add_test(NAME fem_mixed_hyperelastic_example COMMAND mixed_hyperelastic)
     add_test(NAME fem_transient_diffusion_example COMMAND transient_diffusion)
     add_test(NAME fem_transient_elasticity_example COMMAND transient_elasticity)
+    add_test(NAME fem_joule_heating_example
+        COMMAND joule_heating joule_heating_example.vtu)
+    add_test(NAME fem_steady_thermal_example
+        COMMAND steady_thermal steady_thermal_example.vtu)
     set_tests_properties(fem_steady_diffusion_example
         fem_piecewise_diffusion_example fem_neumann_tensor_diffusion_example
         fem_tetrahedral_diffusion_example
@@ -63,6 +72,8 @@ if(BUILD_TESTING)
         fem_planar_elasticity_example fem_solid_thermal_expansion_example
         fem_finite_strain_elasticity_example fem_mixed_hyperelastic_example
         fem_transient_diffusion_example fem_transient_elasticity_example
+        fem_joule_heating_example
+        fem_steady_thermal_example
         PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
         ENVIRONMENT_MODIFICATION
@@ -85,6 +96,8 @@ if(BUILD_TESTING)
             fem_planar_elasticity_example fem_solid_thermal_expansion_example
             fem_finite_strain_elasticity_example fem_mixed_hyperelastic_example
             fem_transient_diffusion_example fem_transient_elasticity_example
+            fem_joule_heating_example
+            fem_steady_thermal_example
             APPEND PROPERTY
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:arpack>"
@@ -107,6 +120,22 @@ if (${BUILD_SHARED_LIBS} AND WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy 
         $<TARGET_RUNTIME_DLLS:steady_diffusion> 
         $<TARGET_FILE_DIR:steady_diffusion>
+        COMMAND_EXPAND_LISTS
+    )
+    add_custom_command(
+        TARGET joule_heating
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+        $<TARGET_RUNTIME_DLLS:joule_heating>
+        $<TARGET_FILE_DIR:joule_heating>
+        COMMAND_EXPAND_LISTS
+    )
+    add_custom_command(
+        TARGET steady_thermal
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+        $<TARGET_RUNTIME_DLLS:steady_thermal>
+        $<TARGET_FILE_DIR:steady_thermal>
         COMMAND_EXPAND_LISTS
     )
 endif()

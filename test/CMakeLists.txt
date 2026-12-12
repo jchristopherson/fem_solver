@@ -27,6 +27,9 @@ add_test(NAME fem_diffusion COMMAND fem_diffusion_tests
 add_executable(fem_transient_diffusion_tests fem_transient_diffusion_tests.f90)
 target_link_libraries(fem_transient_diffusion_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_transient_diffusion COMMAND fem_transient_diffusion_tests)
+add_executable(fem_thermal_electrical_tests fem_thermal_electrical_tests.f90)
+target_link_libraries(fem_thermal_electrical_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_thermal_electrical COMMAND fem_thermal_electrical_tests)
 
 add_executable(fem_elasticity_tests fem_elasticity_tests.f90)
 target_link_libraries(fem_elasticity_tests PRIVATE ${PROJECT_NAME})
@@ -69,6 +72,7 @@ set_tests_properties(fem_mesh_io fem_boundary_conditions
     fem_nonlinear_solvers fem_generalized_alpha fem_ggl_dynamics
     fem_mapping fem_diffusion
     fem_transient_diffusion
+    fem_thermal_electrical
     fem_elasticity
     fem_thermoelasticity fem_finite_strain fem_mixed_hyperelastic PROPERTIES
     ENVIRONMENT_MODIFICATION
@@ -80,6 +84,7 @@ if(TARGET arpack)
         fem_nonlinear_solvers fem_generalized_alpha fem_ggl_dynamics
         fem_mapping fem_diffusion
         fem_transient_diffusion
+        fem_thermal_electrical
         fem_elasticity
         fem_thermoelasticity fem_finite_strain fem_mixed_hyperelastic
         APPEND PROPERTY

@@ -1,5 +1,52 @@
 # Physics
 
+## Thermal conduction and heat transfer
+
+`thermal_problem` provides a thermal interpretation of the scalar diffusion
+operators. `assemble_thermal_conduction` assembles the steady equation
+$-\nabla\cdot(K\nabla T)=Q$. Set exactly one of `conductivity`, planar `tensor`,
+or spatial `tensor_3d`, along with `source` and `field_name`. Coefficients use
+the existing `scalar_diffusion_data` and tensor data interfaces, and support
+the same meshes, quadrature, and natural boundary descriptions as diffusion.
+Essential temperature conditions are applied separately with the kernel's
+constraint tools before solving the assembled system.
+
+For transient problems, also set `capacity` to volumetric heat capacity
+$\rho c_p$ and call `solve_transient_thermal`. It delegates time integration
+to the existing BDF transient diffusion solver, using a fixed affine
+`constraint_manager` and a caller-configured `diffeq::bdf`. Temperatures and
+the source are in consistent physical units; for example, use W/(m K) for
+conductivity, J/(m^3 K) for capacity, W/m^3 for source, seconds for time, and
+kelvin for temperature. Planar problems are per unit thickness.
+
+Thermal `neumann_condition%flux` follows the diffusion convention
+$n\cdot(K\nabla T)$, which is the **negative** of outward physical heat flux.
+For convection with coefficient $h$ and ambient temperature $T_\infty$, the
+Robin data can be written $hT+n\cdot(K\nabla T)=hT_\infty$.
+
+## Electrical conduction and Joule heating
+
+`electrical_conduction_problem` assembles quasistatic conduction,
+$-\nabla\cdot(\sigma\nabla\phi)=s$, using scalar or tensor conductivity and
+the same mesh and boundary machinery. Conductivity is in S/m, potential in
+volts, and volumetric current source in A/m^3. The assembled matrix and RHS
+are unconstrained; use kernel constraints and a linear solver as for steady
+diffusion. `neumann_condition%flux` is $n\cdot(\sigma\nabla\phi)$, the
+negative of outward normal current density.
+
+After obtaining nodal potential, call `compute_joule_heating` to produce a
+`cell_diffusion_data` source for a thermal problem. It evaluates
+$J\cdot E=J^T\sigma^{-1}J$, integrates it with volume quadrature, and returns
+the conservative cell-average power density in W/m^3. This preserves the
+integrated Joule power but represents it as constant within each cell; refine
+the mesh where subcell source variation matters. The electrical and thermal
+problems remain independent; this is a one-way source transfer, not a coupled
+temperature-dependent solve. The
+[Joule-heating example](../../examples/joule_heating.f90) demonstrates the
+steady electrical solve followed by transient thermal diffusion.
+The [steady thermal example](../../examples/steady_thermal.f90) demonstrates
+thermal conduction without electrical coupling.
+
 ## Planar linear elasticity
 
 `assemble_elasticity_2d` assembles the small-strain equilibrium equation
