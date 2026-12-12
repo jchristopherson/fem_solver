@@ -3,7 +3,8 @@
 module fem_vtu
     !! ASCII VTK XML unstructured-grid output.
     use iso_fortran_env, only : real64
-    use fem_mesh, only : mesh, nodal_field, cell_point, cell_line, &
+    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
+    use fem_mesh, only : mesh, nodal_field, nodal_vector_field, cell_point, cell_line, &
         cell_triangle, cell_quadrilateral, cell_tetrahedron, cell_hexahedron, &
         cell_wedge, cell_pyramid, cell_line3, cell_triangle6, &
         cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron10, &
@@ -11,17 +12,26 @@ module fem_vtu
     use fem_mesh_io, only : mesh_writer, validate_output
     implicit none
     private
-    public :: vtu_writer
+    public :: vtu_writer, vtu_scalar_metadata, write_pvd_collection
+
+    type :: vtu_scalar_metadata
+        !! Named scalar metadata associated with an entire VTU dataset.
+        character(:), allocatable :: name
+            !! Nonempty metadata name.
+        real(real64) :: value = 0d0
+            !! Finite metadata value.
+    end type
 
     type, extends(mesh_writer) :: vtu_writer
-        !! Export a mesh and nodal scalar fields as ASCII VTU.
+        !! Export a mesh and nodal fields as ASCII VTU.
     contains
         procedure :: write => write_vtu
+        procedure :: write_with_vectors => write_vtu_with_vectors
     end type
 contains
 ! ------------------------------------------------------------------------------
     subroutine write_vtu(this, filename, data, error, fields)
-        !! Validate before replacing the output file; report all I/O failures.
+        !! Write a mesh and scalar nodal fields.
         class(vtu_writer), intent(in) :: this
             !! VTU writer.
         character(*), intent(in) :: filename
@@ -32,7 +42,27 @@ contains
             !! Empty on success; otherwise describes the failure.
         type(nodal_field), optional, intent(in), dimension(:) :: fields
             !! Scalar nodal fields; names cannot contain control characters.
-        integer :: unit, ios, close_ios, i, j
+        call this%write_with_vectors(filename,data,error,fields)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine write_vtu_with_vectors(this, filename, data, error, fields, vectors, metadata)
+        !! Write scalar fields and vectors with components and magnitudes.
+        class(vtu_writer), intent(in) :: this
+            !! VTU writer.
+        character(*), intent(in) :: filename
+            !! Output file path.
+        type(mesh), intent(in) :: data
+            !! Mesh to export.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(nodal_field), optional, intent(in) :: fields(:)
+            !! Scalar nodal fields.
+        type(nodal_vector_field), optional, intent(in) :: vectors(:)
+            !! Two- or three-component nodal vector fields.
+        type(vtu_scalar_metadata), optional, intent(in) :: metadata(:)
+            !! Named scalar dataset metadata, such as modal frequencies.
+        integer :: unit, ios, close_ios, i, j, k, component
+        real(real64) :: value
         character(512) :: iomsg, close_msg
         character(128) :: buffer
 
@@ -49,6 +79,35 @@ contains
                 end do
             end do
         end if
+        if (present(vectors)) then
+            call validate_vectors(data,vectors,error,fields)
+            if (len(error) /= 0) return
+        end if
+        if (present(metadata)) then
+            do i = 1, size(metadata)
+                if (.not. allocated(metadata(i)%name)) then
+                    error = 'VTU metadata name must be allocated'
+                    return
+                end if
+                if (len_trim(metadata(i)%name) == 0 .or. &
+                    .not. ieee_is_finite(metadata(i)%value)) then
+                    error = 'VTU metadata name and value must be valid'
+                    return
+                end if
+                do j = 1, len(metadata(i)%name)
+                    if (iachar(metadata(i)%name(j:j)) < 32) then
+                        error = 'VTU metadata names cannot contain control characters'
+                        return
+                    end if
+                end do
+                do j = 1, i-1
+                    if (metadata(i)%name == metadata(j)%name) then
+                        error = 'VTU metadata names must be unique'
+                        return
+                    end if
+                end do
+            end do
+        end if
         open(newunit=unit, file=filename, status='replace', action='write', &
             iostat=ios, iomsg=iomsg)
         if (ios /= 0) then
@@ -59,6 +118,17 @@ contains
         call line('<VTKFile type="UnstructuredGrid" version="0.1" ' // &
             'byte_order="LittleEndian">')
         call line('<UnstructuredGrid>')
+        if (present(metadata)) then
+            call line('<FieldData>')
+            do i = 1, size(metadata)
+                call line('<DataArray type="Float64" Name="'// &
+                    xml_escape(metadata(i)%name)// &
+                    '" NumberOfTuples="1" format="ascii">')
+                call real_value(metadata(i)%value)
+                call line('</DataArray>')
+            end do
+            call line('</FieldData>')
+        end if
         write(buffer, '(a,i0,a,i0,a)') '<Piece NumberOfPoints="', &
             size(data%node_ids), '" NumberOfCells="', size(data%cell_ids), '">'
         call line(trim(buffer))
@@ -101,6 +171,37 @@ contains
                 call line('</DataArray>')
             end do
         end if
+        if (present(vectors)) then
+            do i = 1, size(vectors)
+                call line('<DataArray type="Float64" Name="' // &
+                    xml_escape(vectors(i)%name) // &
+                    '" NumberOfComponents="3" format="ascii">')
+                do j = 1, size(data%node_ids)
+                    do k = 1, 3
+                        value = 0d0
+                        if (k <= size(vectors(i)%values,1)) &
+                            value = vectors(i)%values(k,j)
+                        call real_value(value)
+                    end do
+                end do
+                call line('</DataArray>')
+                do component = 1, 4
+                    call line('<DataArray type="Float64" Name="' // &
+                        xml_escape(vector_name(vectors(i)%name,component)) // &
+                        '" format="ascii">')
+                    do j = 1, size(data%node_ids)
+                        value = 0d0
+                        if (component == 4) then
+                            value = norm2(vectors(i)%values(:,j))
+                        else if (component <= size(vectors(i)%values,1)) then
+                            value = vectors(i)%values(component,j)
+                        end if
+                        call real_value(value)
+                    end do
+                    call line('</DataArray>')
+                end do
+            end do
+        end if
         call line('</PointData>')
         call line('</Piece>')
         call line('</UnstructuredGrid>')
@@ -131,6 +232,164 @@ contains
             if (ios == 0) then
                 write(unit, '(es24.16e3)', iostat=ios, iomsg=iomsg) value
             end if
+        end subroutine
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine validate_vectors(data, vectors, error, fields)
+        !! Validate vector values and all generated point-data names.
+        type(mesh), intent(in) :: data
+            !! Output mesh.
+        type(nodal_vector_field), intent(in) :: vectors(:)
+            !! Vector fields to validate.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(nodal_field), optional, intent(in) :: fields(:)
+            !! Scalar fields sharing the point-data namespace.
+        integer :: i, j, k, component, other
+        character(:), allocatable :: name
+
+        error = ''
+        do i = 1, size(vectors)
+            if (.not. allocated(vectors(i)%name) .or. &
+                .not. allocated(vectors(i)%values)) then
+                error = 'VTU vector field name and values must be allocated'
+                return
+            end if
+            if (len_trim(vectors(i)%name) == 0 .or. &
+                (size(vectors(i)%values,1) /= 2 .and. &
+                size(vectors(i)%values,1) /= 3) .or. &
+                size(vectors(i)%values,2) /= size(data%node_ids)) then
+                error = 'Invalid VTU vector field name or dimensions'
+                return
+            end if
+            do j = 1, len(vectors(i)%name)
+                if (iachar(vectors(i)%name(j:j)) < 32) then
+                    error = 'VTU field names cannot contain control characters'
+                    return
+                end if
+            end do
+            if (.not. all(ieee_is_finite(vectors(i)%values))) then
+                error = 'VTU vector field values must be finite'
+                return
+            end if
+            do j = 1, size(data%node_ids)
+                if (.not. ieee_is_finite(norm2(vectors(i)%values(:,j)))) then
+                    error = 'VTU vector magnitude is not representable'
+                    return
+                end if
+            end do
+            do component = 0, 4
+                name = vector_name(vectors(i)%name,component)
+                if (present(fields)) then
+                    do j = 1, size(fields)
+                        if (name == fields(j)%name) then
+                            error = 'VTU point-data names must be unique'
+                            return
+                        end if
+                    end do
+                end if
+                do k = 1, i-1
+                    do other = 0, 4
+                        if (name == vector_name(vectors(k)%name,other)) then
+                            error = 'VTU point-data names must be unique'
+                            return
+                        end if
+                    end do
+                end do
+            end do
+        end do
+    end subroutine
+! ------------------------------------------------------------------------------
+    function vector_name(base, component) result(name)
+        !! Construct a vector or generated scalar field name.
+        character(*), intent(in) :: base
+            !! Original vector field name.
+        integer, intent(in) :: component
+            !! Zero for the vector, one to three for components, four for magnitude.
+        character(:), allocatable :: name
+        select case (component)
+        case (0)
+            name = base
+        case (1)
+            name = base//'_x'
+        case (2)
+            name = base//'_y'
+        case (3)
+            name = base//'_z'
+        case (4)
+            name = base//'_magnitude'
+        end select
+    end function
+! ------------------------------------------------------------------------------
+    subroutine write_pvd_collection(filename, times, files, error)
+        !! Write a ParaView collection referring to existing or future VTU files.
+        character(*), intent(in) :: filename
+            !! Collection output path.
+        real(real64), intent(in) :: times(:)
+            !! Finite, strictly increasing physical output times.
+        character(*), intent(in) :: files(:)
+            !! VTU paths, interpreted relative to the collection file.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        integer :: i, j, unit, ios, close_ios
+        character(512) :: iomsg, close_msg
+        character(64) :: time_text
+
+        error = ''
+        if (size(times) == 0 .or. size(times) /= size(files)) then
+            error = 'PVD times and filenames must have the same nonzero length'
+            return
+        end if
+        if (.not. all(ieee_is_finite(times))) then
+            error = 'PVD times must be finite'
+            return
+        end if
+        do i = 1, size(times)
+            if (i > 1) then
+                if (times(i) <= times(i-1)) then
+                    error = 'PVD times must be strictly increasing'
+                    return
+                end if
+            end if
+            if (len_trim(files(i)) == 0) then
+                error = 'PVD filenames must not be empty'
+                return
+            end if
+            do j = 1, len_trim(files(i))
+                if (iachar(files(i)(j:j)) < 32) then
+                    error = 'PVD filenames cannot contain control characters'
+                    return
+                end if
+            end do
+        end do
+        open(newunit=unit,file=filename,status='replace',action='write', &
+            iostat=ios,iomsg=iomsg)
+        if (ios /= 0) then
+            error = 'Cannot open PVD file: '//trim(iomsg)
+            return
+        end if
+        call line('<?xml version="1.0"?>')
+        call line('<VTKFile type="Collection" version="0.1" byte_order="LittleEndian">')
+        call line('<Collection>')
+        do i = 1, size(times)
+            write(time_text,'(es24.16e3)') times(i)
+            call line('<DataSet timestep="'//trim(adjustl(time_text))// &
+                '" group="" part="0" file="'//xml_escape(trim(files(i)))//'"/>')
+        end do
+        call line('</Collection>')
+        call line('</VTKFile>')
+        close(unit,iostat=close_ios,iomsg=close_msg)
+        if (ios /= 0) then
+            error = 'Cannot write PVD file: '//trim(iomsg)
+        else if (close_ios /= 0) then
+            error = 'Cannot close PVD file: '//trim(close_msg)
+        end if
+    contains
+        subroutine line(text)
+            !! Write an XML line unless an earlier write failed.
+            character(*), intent(in) :: text
+                !! XML text to write.
+            if (ios == 0) write(unit,'(a)',iostat=ios,iomsg=iomsg) text
         end subroutine
     end subroutine
 ! ------------------------------------------------------------------------------

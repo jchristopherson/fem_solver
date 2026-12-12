@@ -7,6 +7,7 @@ module fem_mesh
     private
     public :: mesh
     public :: nodal_field
+    public :: nodal_vector_field
     public :: physical_group
     public :: cell_node_count
     public :: cell_dimension
@@ -78,6 +79,14 @@ module fem_mesh
             !! Nonempty field name.
         real(real64), allocatable, dimension(:) :: values
             !! Scalar values in mesh node order.
+    end type
+
+    type :: nodal_vector_field
+        !! A two- or three-component vector per mesh node.
+        character(:), allocatable :: name
+            !! Nonempty field name.
+        real(real64), allocatable :: values(:,:)
+            !! Components by node, with two or three components.
     end type
 
 contains

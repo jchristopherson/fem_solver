@@ -3,11 +3,12 @@
 program fem_mesh_io_tests
     !! Verify mesh reading and field output.
     use iso_fortran_env, only : real64, int64
-    use fem_kernel, only : mesh, nodal_field, mesh_reader, mesh_writer, &
+    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
+    use fem_kernel, only : mesh, nodal_field, nodal_vector_field, mesh_reader, mesh_writer, &
         gmsh_reader, vtu_writer, csv_writer, cell_triangle, cell_tetrahedron, &
         cell_triangle6, cell_tetrahedron10, cell_wedge, cell_line3, &
         cell_quadrilateral8, cell_quadrilateral9, cell_hexahedron20, &
-        collect_physical_group
+        collect_physical_group, vtu_scalar_metadata, write_pvd_collection
     implicit none
     type(mesh) :: data, invalid
     type(nodal_field) :: fields(1)
@@ -56,6 +57,8 @@ program fem_mesh_io_tests
     call require(found, 'escape VTU field name')
     call require(values_seen >= 1, 'write VTU numeric data')
     deallocate(writer)
+    call test_vector_output(data)
+    call test_collection()
 
     allocate(csv_writer :: writer)
     call writer%write('mesh-test.csv', data, error, fields)
@@ -186,6 +189,158 @@ program fem_mesh_io_tests
     call reader%read(trim(fixture), invalid, error)
     call require(len(error) > 0, 'reject elements with unknown entities')
 contains
+    subroutine test_vector_output(model)
+        !! Check multiple vector fields, generated scalars, and validation.
+        type(mesh), intent(in) :: model
+            !! Four-node test mesh.
+        type(vtu_writer) :: vtk
+        type(nodal_vector_field) :: vectors(2)
+        type(nodal_field) :: scalar(1)
+        type(vtu_scalar_metadata) :: metadata(2)
+        character(:), allocatable :: message
+
+        scalar(1)%name = 'temperature'
+        scalar(1)%values = [10d0,20d0,30d0,40d0]
+        vectors(1)%name = 'mode&one'
+        vectors(1)%values = reshape([3d0,4d0, 0d0,0d0, &
+            -5d0,12d0, 8d0,-6d0],[2,4])
+        vectors(2)%name = 'mode2'
+        vectors(2)%values = reshape([1d0,2d0,2d0, 0d0,0d0,0d0, &
+            2d0,3d0,6d0, -2d0,-3d0,-6d0],[3,4])
+        metadata(1)%name = 'frequency_mode1_Hz'
+        metadata(1)%value = 12.5d0
+        metadata(2)%name = 'frequency_mode2_Hz'
+        metadata(2)%value = 25d0
+        call vtk%write_with_vectors('vectors-test.vtu',model,message, &
+            scalar,vectors,metadata)
+        call require(message == '', 'write vector VTU: '//message)
+        call expect_real_array('mode&amp;one',[3d0,4d0,0d0,0d0,0d0,0d0, &
+            -5d0,12d0,0d0,8d0,-6d0,0d0],.true.)
+        call expect_real_array('mode&amp;one_x',[3d0,0d0,-5d0,8d0],.false.)
+        call expect_real_array('mode&amp;one_y',[4d0,0d0,12d0,-6d0],.false.)
+        call expect_real_array('mode&amp;one_z',[0d0,0d0,0d0,0d0],.false.)
+        call expect_real_array('mode&amp;one_magnitude',[5d0,0d0,13d0,10d0],.false.)
+        call expect_real_array('mode2',[1d0,2d0,2d0,0d0,0d0,0d0, &
+            2d0,3d0,6d0,-2d0,-3d0,-6d0],.true.)
+        call expect_real_array('mode2_magnitude',[3d0,0d0,7d0,7d0],.false.)
+        call expect_real_array('frequency_mode1_Hz',[12.5d0],.false.)
+        metadata(2)%name = metadata(1)%name
+        call vtk%write_with_vectors('vectors-test.vtu',model,message, &
+            scalar,vectors,metadata)
+        call require(len(message) > 0, 'reject duplicate metadata names')
+        metadata(2)%name = 'frequency_mode2_Hz'
+        metadata(2)%value = ieee_value(0d0,ieee_quiet_nan)
+        call vtk%write_with_vectors('vectors-test.vtu',model,message, &
+            scalar,vectors,metadata)
+        call require(len(message) > 0, 'reject nonfinite metadata')
+        call expect_real_array('frequency_mode1_Hz',[12.5d0],.false.)
+        scalar(1)%name = 'mode&one_magnitude'
+        call vtk%write_with_vectors('vectors-test.vtu',model,message,scalar,vectors)
+        call require(len(message) > 0, 'reject generated scalar name collision')
+        call expect_real_array('mode&amp;one_magnitude',[5d0,0d0,13d0,10d0],.false.)
+        vectors(2)%name = 'mode&one_x'
+        call vtk%write_with_vectors('vectors-test.vtu',model,message,vectors=vectors)
+        call require(len(message) > 0, 'reject generated vector name collision')
+        vectors(2)%name = 'mode2'
+        vectors(2)%values(1,1) = ieee_value(0d0,ieee_quiet_nan)
+        call vtk%write_with_vectors('vectors-test.vtu',model,message,vectors=vectors)
+        call require(len(message) > 0, 'reject nonfinite vector')
+        vectors(2)%values = reshape([real(real64) :: 1d0,2d0,3d0],[1,3])
+        call vtk%write_with_vectors('vectors-test.vtu',model,message,vectors=vectors)
+        call require(len(message) > 0, 'reject invalid vector shape')
+        vectors(2)%values = spread([0d0,0d0,0d0],2,4)
+        vectors(2)%values(:,1) = [1d200,1d200,0d0]
+        call vtk%write_with_vectors('vectors-test.vtu',model,message,vectors=vectors)
+        call require(message == '', 'write representable large magnitude: '//message)
+        call expect_real_array('mode2_magnitude',[sqrt(2d0)*1d200,0d0,0d0,0d0],.false.)
+        vectors(2)%values = reshape([1d0,2d0,2d0,0d0,0d0,0d0, &
+            2d0,3d0,6d0,-2d0,-3d0,-6d0],[3,4])
+        scalar(1)%name = 'temperature'
+        metadata(2)%value = 25d0
+        call vtk%write_with_vectors('vectors-test.vtu',model,message,scalar,vectors,metadata)
+        call require(message == '', 'restore vector output: '//message)
+    end subroutine
+
+    subroutine expect_real_array(name, expected, is_vector)
+        !! Read and compare a named VTU point-data array.
+        character(*), intent(in) :: name
+            !! XML-escaped array name.
+        real(real64), intent(in) :: expected(:)
+            !! Expected numeric entries in file order.
+        logical, intent(in) :: is_vector
+            !! True when the array must have three components.
+        character(1024) :: text
+        integer :: u, status, i
+        real(real64) :: actual
+        logical :: exists
+
+        open(newunit=u,file='vectors-test.vtu',status='old',iostat=status)
+        call require(status == 0, 'open vector VTU')
+        exists = .false.
+        do
+            read(u,'(a)',iostat=status) text
+            if (status /= 0) exit
+            if (index(text,'Name="'//name//'"') == 0) cycle
+            exists = .true.
+            if (is_vector) call require(index(text,'NumberOfComponents="3"') /= 0, &
+                'VTU vector has three components')
+            do i = 1, size(expected)
+                read(u,*,iostat=status) actual
+                call require(status == 0, 'read vector array entry')
+                call require(abs(actual-expected(i)) <= &
+                    1d-12*max(1d0,abs(expected(i))), 'vector array value')
+            end do
+            read(u,'(a)',iostat=status) text
+            call require(status == 0 .and. trim(text) == '</DataArray>', &
+                'vector array entry count')
+            exit
+        end do
+        close(u)
+        call require(exists, 'find VTU array '//name)
+    end subroutine
+
+    subroutine test_collection()
+        !! Check physical timestamps, escaped paths and validation before writing.
+        character(32) :: files(2)
+        character(1024) :: text
+        character(:), allocatable :: message
+        integer :: u, status, seen
+        real(real64) :: invalid_times(2)
+
+        files = [character(32) :: 'step & 1.vtu','step 2.vtu']
+        call write_pvd_collection('series-test.pvd',[0d0,0.25d0],files,message)
+        call require(message == '', 'write PVD collection: '//message)
+        open(newunit=u,file='series-test.pvd',status='old',iostat=status)
+        call require(status == 0, 'open PVD collection')
+        seen = 0
+        do
+            read(u,'(a)',iostat=status) text
+            if (status /= 0) exit
+            if (index(text,'<DataSet ') == 0) cycle
+            seen = seen+1
+            if (seen == 1) call require(index(text, &
+                'timestep="0.0000000000000000E+000"') /= 0 .and. &
+                index(text,'file="step &amp; 1.vtu"') /= 0, 'first PVD entry')
+            if (seen == 2) call require(index(text, &
+                'timestep="2.5000000000000000E-001"') /= 0 .and. &
+                index(text,'file="step 2.vtu"') /= 0, 'second PVD entry')
+        end do
+        close(u)
+        call require(seen == 2, 'PVD entry count')
+        call write_pvd_collection('series-test.pvd',[0d0,0d0],files,message)
+        call require(len(message) > 0, 'reject repeated PVD times')
+        invalid_times = [0d0,ieee_value(0d0,ieee_quiet_nan)]
+        call write_pvd_collection('series-test.pvd',invalid_times,files,message)
+        call require(len(message) > 0, 'reject nonfinite PVD times')
+        call write_pvd_collection('series-test.pvd',[0d0],files,message)
+        call require(len(message) > 0, 'reject mismatched PVD inputs')
+        open(newunit=u,file='series-test.pvd',status='old',iostat=status)
+        read(u,'(a)',iostat=status) text
+        close(u)
+        call require(status == 0 .and. index(text,'<?xml') == 1, &
+            'invalid collection leaves existing file intact')
+    end subroutine
+
     subroutine require(condition, message)
         !! Stop the test with a diagnostic when the assertion fails.
         logical, intent(in) :: condition

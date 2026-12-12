@@ -8,7 +8,8 @@ program transient_elasticity
     use fem_kernel, only : cell_quadrilateral, constraint_manager, &
         csr_gmres_solver, newton_solver, nonlinear_ok, &
         generalized_alpha_options, generalized_alpha_info, &
-        integrate_generalized_alpha, integrate_bdf_dynamics
+        integrate_generalized_alpha, integrate_bdf_dynamics, &
+        nodal_vector_field, vtu_writer, write_pvd_collection
     use fem_physics, only : elasticity_dynamic_problem, &
         assemble_elasticity_mass, constant_diffusion_data, plane_stress
     implicit none
@@ -20,9 +21,12 @@ program transient_elasticity
     type(generalized_alpha_info) :: info
     type(bdf) :: bdf_solver
     type(csr_matrix) :: mass
+    type(vtu_writer) :: writer
+    type(nodal_vector_field) :: fields(2)
     real(real64) :: u(8), v(8), a(8), force(8)
     real(real64), allocatable :: dense(:,:), times(:), us(:,:), vs(:,:), as(:,:)
-    integer :: mode, status
+    integer :: mode, status, i
+    character(64), allocatable :: files(:)
     character(:), allocatable :: error
 
     ! Connectivity indexes nodes; displacement components are interleaved.
@@ -84,10 +88,25 @@ program transient_elasticity
     call bdf_solver%set_absolute_tolerance(1d-9)
     call bdf_solver%set_relative_tolerance(1d-8)
     call integrate_bdf_dynamics(problem,mass,constraints,bdf_solver, &
-        [0d0,0.1d0],u,v,times,us,vs,error)
+        [0d0,0.025d0,0.05d0,0.075d0,0.1d0],u,v,times,us,vs,error)
     call check(error)
     write(*,'(a,i0,a,es12.4)') 'BDF output points: ',size(times), &
         ', final displacement: ',us(1,size(times))
+    fields(1)%name = 'displacement'
+    fields(2)%name = 'velocity'
+    allocate(fields(1)%values(2,4),fields(2)%values(2,4),files(size(times)))
+    do i = 1, size(times)
+        fields(1)%values(1,:) = us(1::2,i)
+        fields(1)%values(2,:) = us(2::2,i)
+        fields(2)%values(1,:) = vs(1::2,i)
+        fields(2)%values(2,:) = vs(2::2,i)
+        write(files(i),'(a,i6.6,a)') 'transient_elasticity_',i,'.vtu'
+        call writer%write_with_vectors(trim(files(i)),problem%data%model,error, &
+            vectors=fields)
+        call check(error)
+    end do
+    call write_pvd_collection('transient_elasticity.pvd',times,files,error)
+    call check(error)
 contains
     subroutine check(message)
         !! Stop if an API call reports an error.

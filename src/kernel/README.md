@@ -70,6 +70,35 @@ call csv%write('nodes.csv', model, error, temperature)
 if (len(error) /= 0) error stop error
 ```
 
+For vector point data, use `vtu_writer%write_with_vectors` with optional scalar
+`fields` and an array of `nodal_vector_field` objects. Each vector's `values`
+has shape `(2,number of nodes)` or `(3,number of nodes)`. Two-component input
+is padded with a zero Z component. For a vector named `displacement`, the VTU
+contains the three-component `displacement` array and scalar arrays
+`displacement_x`, `displacement_y`, `displacement_z`, and
+`displacement_magnitude`. Values and magnitudes must be finite; all generated
+point-data names must be distinct from each other and from scalar names.
+Multiple vectors can hold separate mode shapes in the same file. Use ParaView's
+Warp By Vector filter and select the desired mode. A mode shape's sign and
+amplitude depend on its normalization; its deformation scale is not a
+physical displacement unless explicitly specified.
+
+Optional `metadata` accepts `vtu_scalar_metadata` entries, written as VTU
+dataset field data. For example, a scalar named `frequency_mode_001_Hz` can
+record the frequency associated with a vector named `mode_001`. The caller
+supplies mode shapes, frequencies and normalization; the writer does not
+perform modal analysis.
+
+For transient output, write one VTU per output time and call
+`write_pvd_collection(filename, times, files, error)`. `times` must be finite,
+nonempty and strictly increasing. Each corresponding filename is interpreted
+relative to the PVD file's directory; the caller must create those VTUs and
+keep the references valid. The collection writer does not write or check the
+referenced files. Open the PVD in ParaView to animate the actual physical
+times. Use consistent field names and mesh topology across snapshots. The
+[transient elasticity example](../../examples/transient_elasticity.f90)
+writes displacement and velocity vectors and a PVD collection.
+
 ## Boundary condition descriptions
 
 `dirichlet_condition`, `neumann_condition`, and `robin_condition` extend the
