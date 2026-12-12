@@ -68,12 +68,16 @@ contains
             !! Diffusion data, valid throughout the solve.
         type(constraint_manager), target, intent(in) :: constraints
             !! Fixed affine constraints, with at least one free coordinate.
-        real(real64), intent(in) :: times(:), initial(:)
-            !! Increasing times and constraint-consistent initial state.
+        real(real64), intent(in), dimension(:) :: times
+            !! Increasing integration time grid.
+        real(real64), intent(in), dimension(:) :: initial
+            !! Constraint-consistent initial state.
         type(bdf), intent(inout) :: solver
             !! BDF controls and diagnostics; its previous output is cleared.
-        real(real64), allocatable, intent(out) :: output_times(:), values(:,:)
-            !! Times and full nodal solutions, with one solution per column.
+        real(real64), allocatable, intent(out), dimension(:) :: output_times
+            !! Output times, unallocated on failure.
+        real(real64), allocatable, intent(out), dimension(:,:) :: values
+            !! Full nodal solutions, one per output time.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic; outputs stay empty.
         type(ode_container) :: equations
@@ -196,9 +200,11 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine transient_rhs(time, q, rhs, status, args)
         !! Evaluate the reduced right-hand side, including natural loads.
-        real(real64), intent(in) :: time, q(:)
-            !! Evaluation time and reduced state.
-        real(real64), intent(out) :: rhs(:)
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: q
+            !! Reduced trial state.
+        real(real64), intent(out), dimension(:) :: rhs
             !! Reduced right-hand side on success.
         type(ode_callback_error), intent(out) :: status
             !! DIFFEQ callback status.
@@ -249,8 +255,10 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine transient_jacobian(time, q, jac, status, args)
         !! Evaluate the sparse Jacobian of the reduced right-hand side.
-        real(real64), intent(in) :: time, q(:)
-            !! Evaluation time and reduced state.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: q
+            !! Reduced trial state.
         type(csr_matrix), intent(out) :: jac
             !! Reduced sparse Jacobian on success.
         type(ode_callback_error), intent(out) :: status
@@ -297,8 +305,10 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine transient_mass(time, q, mass, status, args)
         !! Assemble the consistent reduced capacity matrix at the current time.
-        real(real64), intent(in) :: time, q(:)
-            !! Evaluation time and reduced state.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: q
+            !! Reduced trial state.
         type(csr_matrix), intent(out) :: mass
             !! Reduced capacity matrix on success.
         type(ode_callback_error), intent(out) :: status
@@ -336,7 +346,7 @@ contains
             !! Evaluation time.
         type(csr_matrix), intent(out) :: matrix
             !! Full diffusion matrix on success.
-        real(real64), allocatable, intent(out) :: rhs(:)
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
             !! Full source and natural-load vector on success.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.

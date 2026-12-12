@@ -113,15 +113,21 @@ contains
         end if
     contains
         subroutine line(text)
+            !! Write an XML line unless an earlier write failed.
             character(*), intent(in) :: text
+                !! XML text to write.
             if (ios == 0) write(unit, '(a)', iostat=ios, iomsg=iomsg) text
         end subroutine
         subroutine integer_value(value)
+            !! Write one integer unless an earlier write failed.
             integer, intent(in) :: value
+                !! Integer to serialize.
             if (ios == 0) write(unit, '(i0)', iostat=ios, iomsg=iomsg) value
         end subroutine
         subroutine real_value(value)
+            !! Write one real number unless an earlier write failed.
             real(real64), intent(in) :: value
+                !! Real value to serialize.
             if (ios == 0) then
                 write(unit, '(es24.16e3)', iostat=ios, iomsg=iomsg) value
             end if
@@ -129,7 +135,9 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     integer function vtk_type(cell) result(kind)
+        !! Map a supported kernel cell type to its VTK identifier.
         integer, intent(in) :: cell
+            !! Supported kernel cell type; unsupported types cause error stop.
         select case (cell)
         case (cell_point)
             kind = 1
@@ -165,7 +173,9 @@ contains
     end function
 ! ------------------------------------------------------------------------------
     function xml_escape(text) result(escaped)
+        !! Escape XML special characters in a string.
         character(*), intent(in) :: text
+            !! Unescaped text.
         character(:), allocatable :: escaped
         integer :: i
         escaped = ''

@@ -1,24 +1,33 @@
 ! Copyright (c) 2026 Jason Christopherson
 ! SPDX-License-Identifier: MIT
 module linear_test_values
+    !! Position- and time-dependent boundary data for solver tests.
     use iso_fortran_env, only : real64
     use fem_kernel, only : boundary_value
     implicit none
     type, extends(boundary_value) :: varying_value
+        !! Boundary value linear in position and time.
         real(real64) :: scale
+            !! Coefficient multiplying the first position component.
     contains
         procedure :: evaluate => evaluate_varying
     end type
 contains
     function evaluate_varying(this, position, time) result(value)
+        !! Evaluate a position- and time-dependent test boundary value.
         class(varying_value), intent(in) :: this
-        real(real64), intent(in) :: position(3), time
+            !! Boundary value and scale.
+        real(real64), intent(in) :: position(3)
+            !! Physical evaluation position.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         real(real64) :: value
         value = this%scale * position(1) + time
     end function
 end module
 
 program fem_linear_solvers_tests
+    !! Verify sparse linear solves and associated boundary conditions.
     use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
     use linalg_sparse, only : csr_matrix, csr_to_dense
@@ -258,8 +267,11 @@ program fem_linear_solvers_tests
         .not. allocated(x), 'report inconsistent singular system')
 contains
     subroutine require(condition, message)
+        !! Stop the test with a diagnostic when the assertion fails.
         logical, intent(in) :: condition
+            !! Assertion to check.
         character(*), intent(in) :: message
+            !! Failure description.
         if (.not. condition) then
             write(*, '(a)') 'FAIL: ' // message
             error stop 1

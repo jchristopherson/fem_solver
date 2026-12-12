@@ -1,6 +1,7 @@
 ! Copyright (c) 2026 Jason Christopherson
 ! SPDX-License-Identifier: MIT
 program fem_assembly_tests
+    !! Verify nodal DOF numbering and sparse assembly.
     use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
     use linalg_sparse, only : csr_matrix, csr_to_dense
@@ -219,8 +220,11 @@ program fem_assembly_tests
         matrix%row_indices(1) == 1 .and. size(rhs) == 0, 'empty CSR system')
 contains
     subroutine require(condition, message)
+        !! Stop the test with a diagnostic when the assertion fails.
         logical, intent(in) :: condition
+            !! Assertion to check.
         character(*), intent(in) :: message
+            !! Failure description.
         if (.not. condition) then
             write(*, '(a)') 'FAIL: ' // message
             error stop 1

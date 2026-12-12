@@ -14,8 +14,10 @@ contains
         !! Compute inverse(exp(delta*alpha)) for a symmetric expansion tensor.
         !! The expansion vector uses engineering shear ordering
         !! xx,yy,zz,xy,yz,xz.
-        real(real64), intent(in) :: expansion(6), delta
-            !! Expansion coefficients and temperature change.
+        real(real64), intent(in) :: expansion(6)
+            !! Thermal expansion coefficients.
+        real(real64), intent(in) :: delta
+            !! Temperature change from the reference temperature.
         real(real64), intent(out) :: inverse(3,3)
             !! Inverse thermal deformation gradient in the material frame.
         character(:), allocatable, intent(out) :: error
@@ -84,13 +86,18 @@ contains
         !! Compute first Piola stress and its exact deformation derivative.
         !! Stiffness acts on elastic Green--Lagrange strain in engineering
         !! Voigt order xx,yy,zz,xy,yz,xz. Deformation must preserve orientation.
-        real(real64), intent(in) :: deformation(3,3), thermal_inverse(3,3)
-            !! Total deformation gradient and inverse thermal deformation.
+        real(real64), intent(in) :: deformation(3,3)
+            !! Total deformation gradient.
+        real(real64), intent(in) :: thermal_inverse(3,3)
+            !! Inverse thermal deformation gradient.
         real(real64), intent(in) :: stiffness(6,6)
             !! Validated symmetric positive-definite reference stiffness.
-        real(real64), intent(out) :: stress(3,3), tangent(3,3,3,3), energy
-            !! First Piola stress, dP(i,J)/dF(k,L), and energy per
-            !! reference volume.
+        real(real64), intent(out) :: stress(3,3)
+            !! First Piola stress.
+        real(real64), intent(out) :: tangent(3,3,3,3)
+            !! Consistent derivative of stress with respect to deformation.
+        real(real64), intent(out) :: energy
+            !! Energy per unit reference volume.
         character(:), allocatable, intent(out) :: error
             !! Empty on success; invalid deformation produces a diagnostic.
         logical, optional, intent(in) :: compute_tangent
@@ -163,10 +170,16 @@ contains
         !! The returned in-plane tangent includes the exact local condensation.
         real(real64), intent(inout) :: deformation(3,3)
             !! In-plane deformation on entry; relaxed full gradient on success.
-        real(real64), intent(in) :: thermal_inverse(3,3), stiffness(6,6)
-            !! Inverse thermal deformation and validated stiffness.
-        real(real64), intent(out) :: stress(3,3), tangent(3,3,3,3), energy
-            !! First Piola stress, condensed tangent, and energy density.
+        real(real64), intent(in) :: thermal_inverse(3,3)
+            !! Inverse thermal deformation gradient.
+        real(real64), intent(in) :: stiffness(6,6)
+            !! Stiffness in engineering Voigt notation.
+        real(real64), intent(out) :: stress(3,3)
+            !! First Piola stress.
+        real(real64), intent(out) :: tangent(3,3,3,3)
+            !! Consistent derivative of stress with respect to deformation.
+        real(real64), intent(out) :: energy
+            !! Energy per unit reference volume.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
         logical, optional, intent(in) :: compute_tangent
@@ -260,8 +273,10 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine solve_three(matrix, rhs, solution, error, singular)
         !! Solve a three-by-three system with partial pivoting.
-        real(real64), intent(in) :: matrix(3,3), rhs(3)
-            !! Coefficients and right-hand side.
+        real(real64), intent(in) :: matrix(3,3)
+            !! Coefficient matrix.
+        real(real64), intent(in) :: rhs(3)
+            !! Right-hand-side vector.
         real(real64), intent(out) :: solution(3)
             !! Solution on success.
         character(:), allocatable, intent(out) :: error

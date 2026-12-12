@@ -1,6 +1,7 @@
 ! Copyright (c) 2026 Jason Christopherson
 ! SPDX-License-Identifier: MIT
 program fem_constraints_tests
+    !! Verify affine constraint initialization and reductions.
     use iso_fortran_env, only : real64
     use linalg_sparse, only : csr_matrix, csr_to_dense, dense_to_csr
     use fem_kernel, only : constraint_manager

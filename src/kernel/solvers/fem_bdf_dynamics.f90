@@ -18,14 +18,20 @@ module fem_bdf_dynamics
     type :: bdf_context
         !! Borrowed problem and precomputed reduced matrices for one solve.
         class(dynamic_problem), pointer :: problem => null()
+            !! Borrowed force and tangent callbacks.
         type(constraint_manager), pointer :: constraints => null()
+            !! Borrowed fixed affine constraints.
         type(csr_matrix) :: mass, damping
+            !! Reduced mass and damping matrices.
         logical :: has_damping = .false.
+            !! True when damping was supplied.
         character(:), allocatable :: message
+            !! Diagnostic retained across callback boundaries.
     end type
     type :: bdf_argument
         !! Indirection allows callbacks to preserve a diagnostic.
         type(bdf_context), pointer :: context => null()
+            !! Context for the current BDF integration.
     end type
 contains
 ! ------------------------------------------------------------------------------
@@ -41,13 +47,17 @@ contains
             !! Fixed affine constraints, with at least one free coordinate.
         type(bdf), intent(inout) :: solver
             !! DIFFEQ BDF controls and diagnostics.
-        real(real64), intent(in) :: times(:), initial_u(:), initial_v(:)
-            !! Increasing time grid and compatible initial state.
-        real(real64), allocatable, intent(out) :: output_times(:)
+        real(real64), intent(in), dimension(:) :: times
+            !! Increasing integration time grid.
+        real(real64), intent(in), dimension(:) :: initial_u
+            !! Constraint-consistent initial displacement.
+        real(real64), intent(in), dimension(:) :: initial_v
+            !! Constraint-consistent initial velocity.
+        real(real64), allocatable, intent(out), dimension(:) :: output_times
             !! Output times, unallocated on failure.
-        real(real64), allocatable, intent(out) :: displacements(:,:)
+        real(real64), allocatable, intent(out), dimension(:,:) :: displacements
             !! Full displacement at each output time.
-        real(real64), allocatable, intent(out) :: velocities(:,:)
+        real(real64), allocatable, intent(out), dimension(:,:) :: velocities
             !! Full velocity at each output time.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
@@ -190,9 +200,11 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine bdf_rhs(time, state, rhs, status, args)
         !! Form the reduced first-order structural right-hand side.
-        real(real64), intent(in) :: time, state(:)
-            !! Evaluation time and reduced displacement/velocity.
-        real(real64), intent(out) :: rhs(:)
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: state
+            !! Reduced trial state.
+        real(real64), intent(out), dimension(:) :: rhs
             !! Right-hand side [velocity, -reduced force].
         type(ode_callback_error), intent(out) :: status
             !! DIFFEQ callback status.
@@ -244,8 +256,10 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine bdf_jacobian(time, state, jac, status, args)
         !! Form [0 I; -T^T*K*T -T^T*C*T].
-        real(real64), intent(in) :: time, state(:)
-            !! Evaluation time and reduced state.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: state
+            !! Reduced trial state.
         type(csr_matrix), intent(out) :: jac
             !! Sparse first-order RHS Jacobian.
         type(ode_callback_error), intent(out) :: status
@@ -301,8 +315,10 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine bdf_mass(time, state, mass, status, args)
         !! Return the constant block mass matrix diag(I,T^T*M*T).
-        real(real64), intent(in) :: time, state(:)
-            !! Unused evaluation time and reduced state.
+        real(real64), intent(in) :: time
+            !! Evaluation time, unused for constant mass.
+        real(real64), intent(in), dimension(:) :: state
+            !! Reduced trial state, unused for constant mass.
         type(csr_matrix), intent(out) :: mass
             !! Sparse first-order mass matrix.
         type(ode_callback_error), intent(out) :: status
@@ -333,8 +349,10 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine block_matrix(left, right, diagonal, result, error)
         !! Combine two reduced matrices with an identity in the upper block.
-        type(csr_matrix), intent(in) :: left, right
-            !! Lower-left and lower-right reduced matrices.
+        type(csr_matrix), intent(in) :: left
+            !! Lower-left reduced matrix.
+        type(csr_matrix), intent(in) :: right
+            !! Lower-right reduced matrix.
         logical, intent(in) :: diagonal
             !! True places the identity on the diagonal instead of upper right.
         type(csr_matrix), intent(out) :: result
@@ -395,8 +413,10 @@ contains
 ! ------------------------------------------------------------------------------
     logical function compatible(x, expected)
         !! Check a full state against its constraint reconstruction.
-        real(real64), intent(in) :: x(:), expected(:)
-            !! Actual and reconstructed vectors.
+        real(real64), intent(in), dimension(:) :: x
+            !! Vector to check.
+        real(real64), intent(in), dimension(:) :: expected
+            !! Expected or reconstructed vector.
         compatible = all(abs(x-expected) <= &
             64d0*epsilon(1d0)*max(1d0,abs(x),abs(expected)))
     end function

@@ -29,9 +29,11 @@ contains
         !! Evaluate elastic internal minus external force.
         class(elasticity_dynamic_problem), intent(inout) :: this
             !! Elastic problem data.
-        real(real64), intent(in) :: time, x(:)
-            !! Evaluation time and nodal displacement.
-        real(real64), intent(out) :: residual(:)
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: x
+            !! Trial displacement vector.
+        real(real64), intent(out), dimension(:) :: residual
             !! Full force residual on success.
         integer, intent(out) :: status
             !! Kernel nonlinear status.
@@ -67,8 +69,10 @@ contains
         !! Evaluate the elastic force tangent.
         class(elasticity_dynamic_problem), intent(inout) :: this
             !! Elastic problem data.
-        real(real64), intent(in) :: time, x(:)
-            !! Evaluation time and nodal displacement.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: x
+            !! Trial displacement vector.
         type(csr_matrix), intent(out) :: tangent
             !! Full sparse elastic tangent on success.
         character(:), allocatable, intent(out) :: error
@@ -94,7 +98,7 @@ contains
             !! Evaluation time.
         type(csr_matrix), intent(out) :: tangent
             !! Full stiffness matrix.
-        real(real64), allocatable, intent(out) :: rhs(:)
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
             !! Full load vector.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.

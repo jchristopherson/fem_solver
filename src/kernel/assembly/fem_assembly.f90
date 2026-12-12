@@ -17,9 +17,13 @@ module fem_assembly
         !! Uniform node-major numbering with copied connectivity.
         private
         integer :: nodes = 0
+            !! Number of mesh nodes.
         integer :: components = 0
+            !! Number of DOFs per node.
         integer, allocatable, dimension(:) :: offsets
+            !! Copied cell connectivity offsets.
         integer, allocatable, dimension(:) :: connectivity
+            !! Copied mesh node indices by cell.
     contains
         procedure :: initialize => initialize_map
         procedure :: size => map_size
@@ -39,12 +43,19 @@ module fem_assembly
         !! Operations on the same instance are not thread-safe.
         private
         logical :: initialized = .false.
+            !! True after successful initialization.
         integer :: ndof = 0
+            !! Number of global DOFs.
         integer :: used = 0
+            !! Number of stored sparse triplets.
         integer, allocatable, dimension(:) :: rows
+            !! Row index for each stored triplet.
         integer, allocatable, dimension(:) :: columns
+            !! Column index for each stored triplet.
         real(real64), allocatable, dimension(:) :: entries
+            !! Value for each stored triplet.
         real(real64), allocatable, dimension(:) :: rhs
+            !! Accumulated global vector.
     contains
         procedure :: initialize => initialize_csr
         procedure :: add => add_csr
@@ -333,9 +344,13 @@ contains
     subroutine checked_sum(a, b, value, valid)
         !! Detect overflow before addition, including with IEEE traps enabled.
         real(real64), intent(in) :: a
+            !! First finite addend.
         real(real64), intent(in) :: b
+            !! Second finite addend.
         real(real64), intent(out) :: value
+            !! Sum when representable, otherwise zero.
         logical, intent(out) :: valid
+            !! True when the sum is finite.
 
         valid = .false.
         value = 0d0
@@ -351,8 +366,11 @@ contains
     subroutine reserve_entries(this, needed, error)
         !! Grow triplet storage geometrically without changing existing data.
         class(csr_assembler), intent(inout) :: this
+            !! Accumulator whose triplet capacity may grow.
         integer, intent(in) :: needed
+            !! Minimum required triplet capacity.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise an allocation diagnostic.
         integer, allocatable, dimension(:) :: rows, columns
         real(real64), allocatable, dimension(:) :: entries
         integer :: capacity, stat

@@ -172,6 +172,7 @@ contains
 end module
 
 program fem_diffusion_tests
+    !! Verify diffusion assembly, boundary conditions, and error handling.
     use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
     use linalg_sparse, only : csr_matrix, csr_to_dense

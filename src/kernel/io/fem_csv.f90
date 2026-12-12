@@ -68,7 +68,9 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     function csv_quote(text) result(quoted)
+        !! Escape a string as one quoted CSV field.
         character(*), intent(in) :: text
+            !! Field text before escaping.
         character(:), allocatable :: quoted
         integer :: i
         quoted = '"'

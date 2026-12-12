@@ -46,8 +46,10 @@ module fem_elasticity_materials
             import :: elasticity_temperature_data, real64, int64
             class(elasticity_temperature_data), intent(in) :: this
                 !! Temperature data object.
-            real(real64), intent(in) :: position(3), time
-                !! Physical position and evaluation time.
+            real(real64), intent(in) :: position(3)
+                !! Physical evaluation position.
+            real(real64), intent(in) :: time
+                !! Evaluation time.
             integer, intent(in) :: cell_index
                 !! One-based mesh cell array position.
             integer(int64), intent(in) :: cell_id
@@ -63,12 +65,14 @@ contains
     subroutine elastic_coefficients(materials, index, stiffness, expansion, &
         reference_temperature, error)
         !! Resolve and validate one isotropic or anisotropic material.
-        class(*), intent(in) :: materials(:)
+        class(*), intent(in), dimension(:) :: materials
             !! Array of one of the supported material types.
         integer, intent(in) :: index
             !! One-based material index.
-        real(real64), intent(out) :: stiffness(6,6), expansion(6)
-            !! Global stiffness and expansion vector.
+        real(real64), intent(out) :: stiffness(6,6)
+            !! Stiffness in engineering Voigt notation.
+        real(real64), intent(out) :: expansion(6)
+            !! Thermal expansion coefficients.
         real(real64), intent(out) :: reference_temperature
             !! Stress-free temperature.
         character(:), allocatable, intent(out) :: error
@@ -147,12 +151,16 @@ contains
     subroutine plane_elastic_coefficients(stiffness, expansion, stress_plane, &
         reduced, thermal, error)
         !! Reduce the 3D stiffness and thermal stress to XY components.
-        real(real64), intent(in) :: stiffness(6,6), expansion(6)
-            !! Full XYZ material data in engineering Voigt notation.
+        real(real64), intent(in) :: stiffness(6,6)
+            !! Stiffness in engineering Voigt notation.
+        real(real64), intent(in) :: expansion(6)
+            !! Thermal expansion coefficients.
         logical, intent(in) :: stress_plane
             !! True for zero out-of-plane stresses; false for zero strains.
-        real(real64), intent(out) :: reduced(3,3), thermal(3)
-            !! XY stiffness and thermal stress per unit temperature increase.
+        real(real64), intent(out) :: reduced(3,3)
+            !! Reduced in-plane stiffness.
+        real(real64), intent(out) :: thermal(3)
+            !! Thermal stress per unit temperature change.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
         integer, parameter :: a(3) = [1,2,4], z(3) = [3,5,6]

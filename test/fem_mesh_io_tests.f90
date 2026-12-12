@@ -1,6 +1,7 @@
 ! Copyright (c) 2026 Jason Christopherson
 ! SPDX-License-Identifier: MIT
 program fem_mesh_io_tests
+    !! Verify mesh reading and field output.
     use iso_fortran_env, only : real64, int64
     use fem_kernel, only : mesh, nodal_field, mesh_reader, mesh_writer, &
         gmsh_reader, vtu_writer, csv_writer, cell_triangle, cell_tetrahedron, &
@@ -186,8 +187,11 @@ program fem_mesh_io_tests
     call require(len(error) > 0, 'reject elements with unknown entities')
 contains
     subroutine require(condition, message)
+        !! Stop the test with a diagnostic when the assertion fails.
         logical, intent(in) :: condition
+            !! Assertion to check.
         character(*), intent(in) :: message
+            !! Failure description.
         if (.not. condition) then
             write(*, '(a)') 'FAIL: ' // message
             error stop 1
@@ -195,9 +199,13 @@ contains
     end subroutine
 
     subroutine write_bad_mesh(filename, kind, node)
+        !! Write a deliberately malformed Gmsh mesh for a reader test.
         character(*), intent(in) :: filename
+            !! Fixture file to create or replace.
         integer, intent(in) :: kind
+            !! Gmsh element type to place in the fixture.
         integer, intent(in) :: node
+            !! Node identifier to place in the element connectivity.
         integer :: u
         open(newunit=u, file=filename, status='replace', action='write')
         write(u, '(a)') '$MeshFormat', '4.1 0 8', '$EndMeshFormat', &
@@ -210,7 +218,9 @@ contains
     end subroutine
 
     subroutine write_quadratic_mesh(filename)
+        !! Write a Gmsh fixture containing supported quadratic cell types.
         character(*), intent(in) :: filename
+            !! Fixture file to create or replace.
         integer :: u, i
         open(newunit=u, file=filename, status='replace', action='write')
         write(u, '(a)') '$MeshFormat', '4.1 0 8', '$EndMeshFormat', &
@@ -235,8 +245,11 @@ contains
     end subroutine
 
     subroutine expect_vtu_array(name, expected)
+        !! Compare a named integer VTU data array with expected values.
         character(*), intent(in) :: name
+            !! VTU data array name.
         integer, intent(in), dimension(:) :: expected
+            !! Expected integer values in file order.
         character(1024) :: text
         integer :: u, stat, i, actual
         logical :: located

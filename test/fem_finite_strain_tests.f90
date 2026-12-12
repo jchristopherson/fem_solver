@@ -16,8 +16,10 @@ contains
         !! Produce a deterministic callback failure.
         class(failing_temperature), intent(in) :: this
             !! Callback context.
-        real(real64), intent(in) :: position(3), time
-            !! Reference position and evaluation time.
+        real(real64), intent(in) :: position(3)
+            !! Physical evaluation position.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         integer, intent(in) :: cell_index
             !! Mesh cell position.
         integer(int64), intent(in) :: cell_id
@@ -47,10 +49,15 @@ contains
     subroutine fixed_residual(this, u, value, status, error)
         !! Evaluate the prescribed-component constraint.
         class(fixed_component), intent(inout) :: this
-        real(real64), intent(in) :: u(:)
-        real(real64), intent(out) :: value(:)
+            !! Fixed-component constraint model.
+        real(real64), intent(in), dimension(:) :: u
+            !! Trial displacement.
+        real(real64), intent(out), dimension(:) :: value
+            !! Prescribed-component residual.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success.
         value(1) = u(2)
         status = nonlinear_ok
         error = ''
@@ -58,10 +65,15 @@ contains
     subroutine fixed_jacobian(this, u, jacobian, status, error)
         !! Return the component selector.
         class(fixed_component), intent(inout) :: this
-        real(real64), intent(in) :: u(:)
-        real(real64), intent(out) :: jacobian(:,:)
+            !! Fixed-component constraint model.
+        real(real64), intent(in), dimension(:) :: u
+            !! Trial displacement.
+        real(real64), intent(out), dimension(:,:) :: jacobian
+            !! Constraint gradient.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success.
         jacobian = 0d0
         jacobian(1,2) = 1d0
         status = nonlinear_ok
@@ -71,10 +83,19 @@ contains
         status, error)
         !! Return zero curvature for a fixed component.
         class(fixed_component), intent(inout) :: this
-        real(real64), intent(in) :: u(:), direction(:), velocity(:)
-        real(real64), intent(out) :: value(:)
+            !! Fixed-component constraint model.
+        real(real64), intent(in), dimension(:) :: u
+            !! Full displacement.
+        real(real64), intent(in), dimension(:) :: direction
+            !! Constraint Jacobian directional derivative argument.
+        real(real64), intent(in), dimension(:) :: velocity
+            !! Velocity vector.
+        real(real64), intent(out), dimension(:) :: value
+            !! Zero constraint curvature.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success.
         value = 0d0
         status = nonlinear_ok
         error = ''
@@ -358,8 +379,10 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine test_newton(dimension, formulation)
         !! Solve a homogeneous finite extension with free lateral contraction.
-        integer, intent(in) :: dimension, formulation
-            !! Spatial dimension and planar reduction.
+        integer, intent(in) :: dimension
+            !! Spatial dimension.
+        integer, intent(in) :: formulation
+            !! Planar elasticity reduction.
         type(finite_strain_problem) :: problem
         type(constraint_manager) :: constraints
         type(csr_gmres_solver) :: linear
@@ -640,7 +663,7 @@ contains
             !! Supported reference cell type.
         type(mesh), intent(out) :: model
             !! One-cell model.
-        real(real64), allocatable, intent(out) :: points(:,:)
+        real(real64), allocatable, intent(out), dimension(:,:) :: points
             !! Physical coordinates in connectivity order.
         class(reference_element), allocatable :: element
         character(:), allocatable :: error

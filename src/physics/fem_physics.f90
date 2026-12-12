@@ -9,4 +9,6 @@ module fem_physics
     use fem_elasticity_3d
     use fem_finite_strain_problem
     use fem_elasticity_dynamic
+    use fem_hyperelastic_material
+    use fem_mixed_hyperelastic
 end module

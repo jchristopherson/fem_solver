@@ -1,6 +1,7 @@
 ! Copyright (c) 2026 Jason Christopherson
 ! SPDX-License-Identifier: MIT
 program fem_elements_quadrature_tests
+    !! Verify reference elements and numerical quadrature.
     use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
     use fem_kernel, only : reference_element, create_element, &
@@ -28,7 +29,9 @@ program fem_elements_quadrature_tests
 contains
 ! ------------------------------------------------------------------------------
     subroutine test_element(kind)
+        !! Verify interpolation and shape derivatives for one cell type.
         integer, intent(in) :: kind
+            !! Reference cell type.
         class(reference_element), allocatable :: element
         type(quadrature_rule) :: rule
         real(real64), allocatable, dimension(:,:) :: nodes, gradients
@@ -171,7 +174,9 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     real(real64) function quadratic_polynomial(position) result(value)
+        !! Evaluate a reference polynomial used for interpolation checks.
         real(real64), intent(in), dimension(:) :: position
+            !! One-, two-, or three-dimensional reference position.
         value = position(1)**2
         if (size(position) >= 2) value = value + &
             2d0*position(1)*position(2) + 3d0*position(2)**2
@@ -180,8 +185,11 @@ contains
     end function
 ! ------------------------------------------------------------------------------
     subroutine test_quadrature(kind, degree)
+        !! Check monomial exactness through the requested degree.
         integer, intent(in) :: kind
+            !! Reference cell type.
         integer, intent(in) :: degree
+            !! Required polynomial exactness degree.
         type(quadrature_rule) :: rule
         character(:), allocatable :: error
         real(real64) :: actual, expected
@@ -224,10 +232,15 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     real(real64) function exact_monomial(kind, a, b, c) result(value)
+        !! Return the exact integral of a reference-cell monomial.
         integer, intent(in) :: kind
+            !! Reference cell type.
         integer, intent(in) :: a
+            !! First-coordinate exponent.
         integer, intent(in) :: b
+            !! Second-coordinate exponent, zero for one-dimensional cells.
         integer, intent(in) :: c
+            !! Third-coordinate exponent, zero below three dimensions.
         select case (kind)
         case (cell_line, cell_line3)
             value = interval(a)
@@ -251,12 +264,15 @@ contains
     end function
 ! ------------------------------------------------------------------------------
     real(real64) function interval(exponent) result(value)
+        !! Integrate a monomial over the interval from minus one to one.
         integer, intent(in) :: exponent
+            !! Nonnegative monomial exponent.
         value = 0d0
         if (mod(exponent,2) == 0) value = 2d0/real(exponent+1,real64)
     end function
 ! ------------------------------------------------------------------------------
     subroutine test_errors()
+        !! Check rejection of unsupported elements and invalid quadrature.
         class(reference_element), allocatable :: element
         type(quadrature_rule) :: rule
         real(real64), allocatable, dimension(:) :: values
@@ -299,8 +315,11 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine require(condition, message)
+        !! Stop the test with a diagnostic when the assertion fails.
         logical, intent(in) :: condition
+            !! Assertion to check.
         character(*), intent(in) :: message
+            !! Failure description.
         if (.not. condition) then
             write(*, '(a)') 'FAIL: ' // message
             error stop 1

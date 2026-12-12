@@ -38,6 +38,9 @@ add_test(NAME fem_thermoelasticity COMMAND fem_thermoelasticity_tests)
 add_executable(fem_finite_strain_tests fem_finite_strain_tests.f90)
 target_link_libraries(fem_finite_strain_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_finite_strain COMMAND fem_finite_strain_tests)
+add_executable(fem_mixed_hyperelastic_tests fem_mixed_hyperelastic_tests.f90)
+target_link_libraries(fem_mixed_hyperelastic_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_mixed_hyperelastic COMMAND fem_mixed_hyperelastic_tests)
 
 add_executable(fem_assembly_tests fem_assembly_tests.f90)
 target_link_libraries(fem_assembly_tests PRIVATE ${PROJECT_NAME})
@@ -67,7 +70,7 @@ set_tests_properties(fem_mesh_io fem_boundary_conditions
     fem_mapping fem_diffusion
     fem_transient_diffusion
     fem_elasticity
-    fem_thermoelasticity fem_finite_strain PROPERTIES
+    fem_thermoelasticity fem_finite_strain fem_mixed_hyperelastic PROPERTIES
     ENVIRONMENT_MODIFICATION
     "PATH=path_list_prepend:$<TARGET_FILE_DIR:${PROJECT_NAME}>;PATH=path_list_prepend:$<TARGET_FILE_DIR:autodiff::autodiff>;PATH=path_list_prepend:$<TARGET_FILE_DIR:linalg::linalg>;PATH=path_list_prepend:$<TARGET_FILE_DIR:diffeq::diffeq>"
 )
@@ -78,7 +81,7 @@ if(TARGET arpack)
         fem_mapping fem_diffusion
         fem_transient_diffusion
         fem_elasticity
-        fem_thermoelasticity fem_finite_strain
+        fem_thermoelasticity fem_finite_strain fem_mixed_hyperelastic
         APPEND PROPERTY
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:arpack>"
     )

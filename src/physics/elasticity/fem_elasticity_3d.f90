@@ -37,23 +37,29 @@ contains
         !! Assemble a total-Lagrangian isotropic solid residual and tangent.
         type(mesh), intent(in) :: model
             !! Reference solid mesh.
-        type(isotropic_elastic_material), intent(in) :: materials(:)
+        type(isotropic_elastic_material), intent(in), dimension(:) :: materials
             !! Uniform or cell-indexed material data.
-        real(real64), intent(in) :: displacement(:), body_force(3), time
-            !! Nodal displacement, reference body force, and evaluation time.
+        real(real64), intent(in), dimension(:) :: displacement
+            !! Nodal displacement vector.
+        real(real64), intent(in) :: body_force(3)
+            !! Dead body force per unit volume.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         character(*), intent(in) :: field_name
             !! Displacement field name.
         type(csr_matrix), intent(out) :: tangent
             !! Unconstrained consistent tangent.
-        real(real64), allocatable, intent(out) :: residual(:)
+        real(real64), allocatable, intent(out), dimension(:) :: residual
             !! Internal minus external force, including reactions.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Dead traction per reference surface area.
-        integer, optional, intent(in) :: volume_degree, boundary_degree
-            !! Reference volume and surface quadrature degrees.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Prescribed nodal temperatures.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
@@ -75,23 +81,30 @@ contains
         !! Assemble a total-Lagrangian anisotropic solid residual and tangent.
         type(mesh), intent(in) :: model
             !! Reference solid mesh.
-        type(anisotropic_elastic_material), intent(in) :: materials(:)
+        type(anisotropic_elastic_material), intent(in), &
+            dimension(:) :: materials
             !! Uniform or cell-indexed material data.
-        real(real64), intent(in) :: displacement(:), body_force(3), time
-            !! Nodal displacement, reference body force, and evaluation time.
+        real(real64), intent(in), dimension(:) :: displacement
+            !! Nodal displacement vector.
+        real(real64), intent(in) :: body_force(3)
+            !! Dead body force per unit volume.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         character(*), intent(in) :: field_name
             !! Displacement field name.
         type(csr_matrix), intent(out) :: tangent
             !! Unconstrained consistent tangent.
-        real(real64), allocatable, intent(out) :: residual(:)
+        real(real64), allocatable, intent(out), dimension(:) :: residual
             !! Internal minus external force, including reactions.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Dead traction per reference surface area.
-        integer, optional, intent(in) :: volume_degree, boundary_degree
-            !! Reference volume and surface quadrature degrees.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Prescribed nodal temperatures.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
@@ -112,23 +125,27 @@ contains
         !! Assemble a solid using isotropic material constants.
         type(mesh), intent(in) :: model
             !! Supported three-dimensional solid mesh.
-        type(isotropic_elastic_material), intent(in) :: materials(:)
+        type(isotropic_elastic_material), intent(in), dimension(:) :: materials
             !! One uniform material or one material per mesh cell.
-        real(real64), intent(in) :: body_force(3), time
-            !! Body force per volume and evaluation time.
+        real(real64), intent(in) :: body_force(3)
+            !! Dead body force per unit volume.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         character(*), intent(in) :: field_name
             !! Displacement field name.
         type(csr_matrix), intent(out) :: matrix
             !! Unconstrained stiffness, empty on failure.
-        real(real64), allocatable, intent(out) :: rhs(:)
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
             !! Unconstrained loads, unallocated on failure.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Cartesian traction components on exterior faces.
-        integer, optional, intent(in) :: volume_degree, boundary_degree
-            !! Volume and face quadrature degrees.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Prescribed nodal temperatures.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
@@ -145,23 +162,28 @@ contains
         !! Assemble a solid using anisotropic material constants.
         type(mesh), intent(in) :: model
             !! Supported three-dimensional solid mesh.
-        type(anisotropic_elastic_material), intent(in) :: materials(:)
+        type(anisotropic_elastic_material), intent(in), &
+            dimension(:) :: materials
             !! One uniform material or one material per mesh cell.
-        real(real64), intent(in) :: body_force(3), time
-            !! Body force per volume and evaluation time.
+        real(real64), intent(in) :: body_force(3)
+            !! Dead body force per unit volume.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         character(*), intent(in) :: field_name
             !! Displacement field name.
         type(csr_matrix), intent(out) :: matrix
             !! Unconstrained stiffness, empty on failure.
-        real(real64), allocatable, intent(out) :: rhs(:)
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
             !! Unconstrained loads, unallocated on failure.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Cartesian traction components on exterior faces.
-        integer, optional, intent(in) :: volume_degree, boundary_degree
-            !! Volume and face quadrature degrees.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Prescribed nodal temperatures.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
@@ -178,28 +200,32 @@ contains
         !! Assemble solid stiffness, body force, thermal load and traction.
         type(mesh), intent(in) :: model
             !! Supported solid mesh.
-        class(*), intent(in) :: materials(:)
+        class(*), intent(in), dimension(:) :: materials
             !! Uniform or cell-indexed supported material array.
-        real(real64), intent(in) :: body_force(3), time
-            !! Body force per volume and evaluation time.
+        real(real64), intent(in) :: body_force(3)
+            !! Dead body force per unit volume.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         character(*), intent(in) :: field_name
             !! Displacement field name.
         type(csr_matrix), intent(out) :: matrix
             !! Unconstrained stiffness, empty on failure.
-        real(real64), allocatable, intent(out) :: rhs(:)
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
             !! Unconstrained load vector, unallocated on failure.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Cartesian traction descriptions.
-        integer, optional, intent(in) :: volume_degree, boundary_degree
-            !! Volume and boundary quadrature degrees.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Nodal prescribed temperatures.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
             !! Temperature callback, exclusive with nodal temperatures.
-        real(real64), optional, intent(in) :: finite_state(:)
+        real(real64), optional, intent(in), dimension(:) :: finite_state
             !! Full displacement for finite-strain residual and tangent.
         logical, optional, intent(out) :: retry
             !! True if the trial deformation reverses orientation.
@@ -726,10 +752,14 @@ contains
 ! ------------------------------------------------------------------------------
         subroutine face_signature(face_nodes, corner_count, face_key, result)
             !! Canonicalize corners and edge midpoint relationships.
-            integer, intent(in) :: face_nodes(:), corner_count
-                !! Face nodes and number of corners.
-            integer, intent(out) :: face_key(4), result(3,4)
-                !! Sorted corners and endpoint-midpoint triples.
+            integer, intent(in), dimension(:) :: face_nodes
+                !! Face nodes in connectivity order.
+            integer, intent(in) :: corner_count
+                !! Number of face corner nodes.
+            integer, intent(out) :: face_key(4)
+                !! Sorted face corner indices.
+            integer, intent(out) :: result(3,4)
+                !! Endpoint and midpoint triples for the face.
             integer :: x, y, next, temp, swap(3)
             face_key = 0
             result = 0

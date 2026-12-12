@@ -54,9 +54,9 @@ contains
         !! Evaluate a trial residual without constructing a global tangent.
         class(finite_strain_problem), intent(inout) :: this
             !! Problem data.
-        real(real64), intent(in) :: x(:)
+        real(real64), intent(in), dimension(:) :: x
             !! Trial nodal displacement.
-        real(real64), intent(out) :: residual(:)
+        real(real64), intent(out), dimension(:) :: residual
             !! Full unconstrained residual on success.
         integer, intent(out) :: status
             !! Kernel status; invalid trial orientation can be retried.
@@ -84,7 +84,7 @@ contains
         !! Assemble the consistent global tangent at the current iterate.
         class(finite_strain_problem), intent(inout) :: this
             !! Problem data.
-        real(real64), intent(in) :: x(:)
+        real(real64), intent(in), dimension(:) :: x
             !! Current nodal displacement.
         type(csr_matrix), intent(out) :: tangent
             !! Full consistent tangent, empty on failure.
@@ -100,11 +100,11 @@ contains
         !! Dispatch the selected dimensionality and material type.
         class(finite_strain_problem), intent(in) :: this
             !! Problem data.
-        real(real64), intent(in) :: x(:)
+        real(real64), intent(in), dimension(:) :: x
             !! Nodal trial displacement.
         type(csr_matrix), intent(out) :: tangent
             !! Full tangent unless residual_only is true.
-        real(real64), allocatable, intent(out) :: residual(:)
+        real(real64), allocatable, intent(out), dimension(:) :: residual
             !! Full residual on success.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.

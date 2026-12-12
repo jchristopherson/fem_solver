@@ -102,6 +102,7 @@ contains
 end module
 
 program fem_nonlinear_solvers_tests
+    !! Verify constrained Newton solves and failure propagation.
     use iso_fortran_env, only : real64
     use linalg_sparse, only : csr_matrix, dense_to_csr
     use fem_kernel, only : constraint_manager, csr_gmres_solver, &

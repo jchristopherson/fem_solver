@@ -27,8 +27,10 @@ module fem_elements
     end type
 
     type, extends(reference_element) :: standard_element
+        !! Built-in Lagrange reference element identified by its cell type.
         private
         integer :: kind
+            !! Kernel cell type selecting the interpolation.
     contains
         procedure :: cell_type => standard_type
         procedure :: dimension => standard_dimension
@@ -98,24 +100,32 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     integer function standard_type(this) result(kind)
+        !! Return the element's mesh cell identifier.
         class(standard_element), intent(in) :: this
+            !! Standard reference element.
         kind = this%kind
     end function
 ! ------------------------------------------------------------------------------
     integer function standard_dimension(this) result(n)
+        !! Return the reference element dimension.
         class(standard_element), intent(in) :: this
+            !! Standard reference element.
         n = cell_dimension(this%kind)
     end function
 ! ------------------------------------------------------------------------------
     integer function standard_node_count(this) result(n)
+        !! Return the number of element nodes.
         class(standard_element), intent(in) :: this
+            !! Standard reference element.
         n = cell_node_count(this%kind)
     end function
 ! ------------------------------------------------------------------------------
     subroutine standard_nodes(this, nodes)
         !! Return reference coordinates with shape (dimension, node count).
         class(standard_element), intent(in) :: this
+            !! Standard reference element.
         real(real64), allocatable, intent(out), dimension(:,:) :: nodes
+            !! Reference coordinates in connectivity order.
         integer :: dim, n
         dim = this%dimension()
         n = this%node_count()
@@ -244,8 +254,11 @@ contains
     subroutine shape_functions(kind, x, n)
         !! A single dual-number implementation supplies values and derivatives.
         integer, intent(in) :: kind
+            !! Supported reference cell type.
         type(dual), intent(in) :: x(3)
+            !! Reference coordinates and differentiation seeds.
         type(dual), intent(out), dimension(:) :: n
+            !! Shape functions in reference node order.
         type(dual) :: l(4), r, s, t, a(3), b(3)
         integer :: i
         integer, parameter :: hx(8) = [-1,1,1,-1,-1,1,1,-1]

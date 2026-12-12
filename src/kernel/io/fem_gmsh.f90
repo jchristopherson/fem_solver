@@ -330,7 +330,7 @@ contains
         !! Read declared names, retaining groups with no associated elements.
         integer, intent(in) :: unit
             !! Open Gmsh input unit positioned after the section marker.
-        type(physical_group), allocatable, intent(out) :: groups(:)
+        type(physical_group), allocatable, intent(out), dimension(:) :: groups
             !! Declared groups, initially with empty membership.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a description of the failure.
@@ -398,7 +398,7 @@ contains
         !! Read physical tags for point, curve, surface, and volume entities.
         integer, intent(in) :: unit
             !! Open Gmsh input unit positioned after the section marker.
-        type(gmsh_entity), allocatable, intent(out) :: entities(:)
+        type(gmsh_entity), allocatable, intent(out), dimension(:) :: entities
             !! Entities and their physical tags.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a description of the failure.
@@ -499,12 +499,14 @@ contains
         !! Associate element blocks with all physical groups of their entity.
         type(mesh), intent(inout) :: model
             !! Mesh whose group metadata is populated on success.
-        type(gmsh_entity), allocatable, intent(inout) :: entities(:)
+        type(gmsh_entity), allocatable, intent(inout), dimension(:) :: entities
             !! Optional entity records and temporary group indices.
-        type(physical_group), allocatable, intent(in) :: names(:)
+        type(physical_group), allocatable, intent(in), dimension(:) :: names
             !! Optional declared groups, including any with no elements.
-        integer, intent(in) :: dimensions(:), entity_tags(:)
-            !! Entity dimension and tag for each mesh cell.
+        integer, intent(in), dimension(:) :: dimensions
+            !! Entity dimension for each mesh cell.
+        integer, intent(in), dimension(:) :: entity_tags
+            !! Entity tag for each mesh cell.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a description of the failure.
         type(physical_group), allocatable :: groups(:), expanded(:)
@@ -611,7 +613,9 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     integer function kernel_type(gmsh_type) result(cell)
+        !! Map a Gmsh element type to a kernel cell type, or zero if unknown.
         integer, intent(in) :: gmsh_type
+            !! Gmsh element type identifier.
         select case (gmsh_type)
         case (15)
             cell = cell_point
@@ -649,7 +653,9 @@ contains
     integer function node_position(gmsh_type, position) result(source)
         !! Convert Gmsh ordering to the kernel's VTK-compatible ordering.
         integer, intent(in) :: gmsh_type
+            !! Supported Gmsh element type identifier.
         integer, intent(in) :: position
+            !! One-based destination node position.
         integer, parameter :: wedge_order(6) = [1, 3, 2, 4, 6, 5]
         integer, parameter :: hex_order(20) = [1,2,3,4,5,6,7,8, &
             9,12,14,10,17,19,20,18,11,13,15,16]

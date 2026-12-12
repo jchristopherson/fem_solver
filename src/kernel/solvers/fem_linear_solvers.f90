@@ -18,6 +18,7 @@ module fem_linear_solvers
     public :: iterative_solver_info
 
     type, abstract :: linear_system_solver
+        !! Interface for solving assembled sparse linear systems.
     contains
         procedure(solve_system), deferred :: solve
     end type
@@ -42,14 +43,21 @@ module fem_linear_solvers
 
     abstract interface
         subroutine solve_system(this, matrix, rhs, solution, info, error)
+            !! Solve a square system, reporting failures without a solution.
             import :: linear_system_solver, csr_matrix, real64
             import :: iterative_solver_info
             class(linear_system_solver), intent(in) :: this
+                !! Solver configuration.
             type(csr_matrix), intent(in) :: matrix
+                !! Square sparse system matrix.
             real(real64), intent(in), dimension(:) :: rhs
+                !! Right-hand-side vector.
             real(real64), allocatable, intent(out), dimension(:) :: solution
+                !! Solution on success; unallocated on failure.
             type(iterative_solver_info), intent(out) :: info
+                !! Linear solver diagnostics.
             character(:), allocatable, intent(out) :: error
+                !! Empty on success, otherwise a diagnostic.
         end subroutine
     end interface
 contains

@@ -1534,7 +1534,7 @@ contains
 ! ------------------------------------------------------------------------------
         subroutine face_signature(face, count, key, edges)
             !! Canonicalize corners and edge-to-midpoint relationships.
-            integer, intent(in) :: face(:)
+            integer, intent(in), dimension(:) :: face
                 !! Face nodes, corners followed by optional edge midpoints.
             integer, intent(in) :: count
                 !! Number of corners, three or four.
@@ -1595,8 +1595,10 @@ contains
                 !! Natural condition to evaluate.
             real(real64), intent(in) :: location(3)
                 !! Physical boundary position.
-            real(real64), intent(out) :: flux, coefficient
-                !! RHS flux and matrix coefficient, respectively.
+            real(real64), intent(out) :: flux
+                !! Right-hand-side flux contribution.
+            real(real64), intent(out) :: coefficient
+                !! Matrix coefficient contribution.
             real(real64) :: av, bv, gv
             coefficient = 0d0
             flux = 0d0

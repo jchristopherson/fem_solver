@@ -46,10 +46,17 @@ contains
     subroutine particle_force(this, time, x, residual, status, error)
         !! Evaluate a time-linear applied force.
         class(free_particle), intent(inout) :: this
-        real(real64), intent(in) :: time, x(:)
-        real(real64), intent(out) :: residual(:)
+            !! Particle force and failure controls.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: x
+            !! Trial displacement vector.
+        real(real64), intent(out), dimension(:) :: residual
+            !! Internal minus applied force.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
         residual = 0d0
         residual(size(residual)) = -this%force_rate*time
         status = nonlinear_ok
@@ -62,19 +69,30 @@ contains
     subroutine particle_tangent(this, time, x, tangent, error)
         !! Supply the zero displacement tangent.
         class(free_particle), intent(inout) :: this
-        real(real64), intent(in) :: time, x(:)
+            !! Particle model.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: x
+            !! Trial displacement vector.
         type(csr_matrix), intent(out) :: tangent
+            !! Zero displacement tangent.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success.
         tangent = dense_to_csr(reshape([0d0,0d0,0d0,0d0],[2,2]))
         error = ''
     end subroutine
     subroutine circle_residual(this, u, value, status, error)
         !! Evaluate the unit-circle constraint.
         class(circle), intent(inout) :: this
-        real(real64), intent(in) :: u(:)
-        real(real64), intent(out) :: value(:)
+            !! Circle constraint and failure controls.
+        real(real64), intent(in), dimension(:) :: u
+            !! Trial displacement.
+        real(real64), intent(out), dimension(:) :: value
+            !! Circle constraint residual.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
         value(1) = dot_product(u,u)-1d0
         if (this%nonfinite) value = ieee_value(0d0,ieee_quiet_nan)
         status = nonlinear_ok
@@ -87,10 +105,15 @@ contains
     subroutine circle_jacobian(this, u, jacobian, status, error)
         !! Evaluate the circle gradient.
         class(circle), intent(inout) :: this
-        real(real64), intent(in) :: u(:)
-        real(real64), intent(out) :: jacobian(:,:)
+            !! Circle constraint and singularity control.
+        real(real64), intent(in), dimension(:) :: u
+            !! Trial displacement.
+        real(real64), intent(out), dimension(:,:) :: jacobian
+            !! Constraint gradient.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success.
         jacobian(1,:) = 2d0*u
         if (this%singular) jacobian = 0d0
         status = nonlinear_ok
@@ -100,10 +123,19 @@ contains
         status, error)
         !! Evaluate the circle's directional curvature.
         class(circle), intent(inout) :: this
-        real(real64), intent(in) :: u(:), direction(:), velocity(:)
-        real(real64), intent(out) :: value(:)
+            !! Circle constraint and failure control.
+        real(real64), intent(in), dimension(:) :: u
+            !! Full displacement.
+        real(real64), intent(in), dimension(:) :: direction
+            !! Constraint Jacobian directional derivative argument.
+        real(real64), intent(in), dimension(:) :: velocity
+            !! Velocity vector.
+        real(real64), intent(out), dimension(:) :: value
+            !! Directional constraint curvature.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
         value(1) = 2d0*dot_product(direction,velocity)
         status = nonlinear_ok
         error = ''
@@ -115,10 +147,15 @@ contains
     subroutine two_residual(this, u, value, status, error)
         !! Evaluate both affine constraints.
         class(two_fixed), intent(inout) :: this
-        real(real64), intent(in) :: u(:)
-        real(real64), intent(out) :: value(:)
+            !! Affine constraint model.
+        real(real64), intent(in), dimension(:) :: u
+            !! Trial displacement.
+        real(real64), intent(out), dimension(:) :: value
+            !! Two constraint residuals.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success.
         value = u(:2)-[1d0,2d0]
         status = nonlinear_ok
         error = ''
@@ -126,10 +163,15 @@ contains
     subroutine two_jacobian(this, u, jacobian, status, error)
         !! Evaluate the constant constraint Jacobian.
         class(two_fixed), intent(inout) :: this
-        real(real64), intent(in) :: u(:)
-        real(real64), intent(out) :: jacobian(:,:)
+            !! Affine constraint model.
+        real(real64), intent(in), dimension(:) :: u
+            !! Trial displacement.
+        real(real64), intent(out), dimension(:,:) :: jacobian
+            !! Constant constraint Jacobian.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success.
         jacobian = 0d0
         jacobian(1,1) = 1d0
         jacobian(2,2) = 1d0
@@ -140,10 +182,19 @@ contains
         status, error)
         !! Return zero curvature for affine constraints.
         class(two_fixed), intent(inout) :: this
-        real(real64), intent(in) :: u(:), direction(:), velocity(:)
-        real(real64), intent(out) :: value(:)
+            !! Affine constraint model.
+        real(real64), intent(in), dimension(:) :: u
+            !! Full displacement.
+        real(real64), intent(in), dimension(:) :: direction
+            !! Constraint Jacobian directional derivative argument.
+        real(real64), intent(in), dimension(:) :: velocity
+            !! Velocity vector.
+        real(real64), intent(out), dimension(:) :: value
+            !! Zero constraint curvature.
         integer, intent(out) :: status
+            !! Nonlinear callback status.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success.
         value = 0d0
         status = nonlinear_ok
         error = ''

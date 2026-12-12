@@ -42,27 +42,33 @@ contains
         !! Assemble isotropic finite-strain planar residual and tangent.
         type(mesh), intent(in) :: model
             !! Reference planar mesh.
-        type(isotropic_elastic_material), intent(in) :: materials(:)
+        type(isotropic_elastic_material), intent(in), dimension(:) :: materials
             !! Uniform or cell-indexed material data.
         integer, intent(in) :: formulation
             !! plane_stress or plane_strain.
-        real(real64), intent(in) :: thickness, displacement(:), body_force(2)
-            !! Reference thickness, nodal displacement, and body force.
+        real(real64), intent(in) :: thickness
+            !! Positive reference thickness.
+        real(real64), intent(in), dimension(:) :: displacement
+            !! Nodal displacement vector.
+        real(real64), intent(in) :: body_force(2)
+            !! Dead body force per unit volume.
         real(real64), intent(in) :: time
             !! Prescribed load and temperature evaluation time.
         character(*), intent(in) :: field_name
             !! Displacement field name.
         type(csr_matrix), intent(out) :: tangent
             !! Unconstrained consistent tangent.
-        real(real64), allocatable, intent(out) :: residual(:)
+        real(real64), allocatable, intent(out), dimension(:) :: residual
             !! Internal minus external force, including reactions.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Dead traction per reference surface area.
-        integer, optional, intent(in) :: volume_degree, boundary_degree
-            !! Reference volume and boundary quadrature degrees.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Prescribed nodal temperatures.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
@@ -84,27 +90,34 @@ contains
         !! Assemble anisotropic finite-strain planar residual and tangent.
         type(mesh), intent(in) :: model
             !! Reference planar mesh.
-        type(anisotropic_elastic_material), intent(in) :: materials(:)
+        type(anisotropic_elastic_material), intent(in), &
+            dimension(:) :: materials
             !! Uniform or cell-indexed material data.
         integer, intent(in) :: formulation
             !! plane_stress or plane_strain.
-        real(real64), intent(in) :: thickness, displacement(:), body_force(2)
-            !! Reference thickness, nodal displacement, and body force.
+        real(real64), intent(in) :: thickness
+            !! Positive reference thickness.
+        real(real64), intent(in), dimension(:) :: displacement
+            !! Nodal displacement vector.
+        real(real64), intent(in) :: body_force(2)
+            !! Dead body force per unit volume.
         real(real64), intent(in) :: time
             !! Prescribed load and temperature evaluation time.
         character(*), intent(in) :: field_name
             !! Displacement field name.
         type(csr_matrix), intent(out) :: tangent
             !! Unconstrained consistent tangent.
-        real(real64), allocatable, intent(out) :: residual(:)
+        real(real64), allocatable, intent(out), dimension(:) :: residual
             !! Internal minus external force, including reactions.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Dead traction per reference surface area.
-        integer, optional, intent(in) :: volume_degree, boundary_degree
-            !! Reference volume and boundary quadrature degrees.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Prescribed nodal temperatures.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
@@ -126,25 +139,31 @@ contains
         !! Assemble planar elasticity using isotropic material constants.
         type(mesh), intent(in) :: model
             !! Supported planar mesh.
-        type(isotropic_elastic_material), intent(in) :: materials(:)
+        type(isotropic_elastic_material), intent(in), dimension(:) :: materials
             !! One uniform material or one material per mesh cell.
         integer, intent(in) :: formulation
             !! plane_stress or plane_strain.
-        real(real64), intent(in) :: thickness, body_force(2), time
-            !! Thickness, force per unit volume, and evaluation time.
+        real(real64), intent(in) :: thickness
+            !! Positive reference thickness.
+        real(real64), intent(in) :: body_force(2)
+            !! Dead body force per unit volume.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         character(*), intent(in) :: field_name
             !! Displacement field name.
         type(csr_matrix), intent(out) :: matrix
             !! Unconstrained stiffness, empty on failure.
-        real(real64), allocatable, intent(out) :: rhs(:)
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
             !! Unconstrained loads, unallocated on failure.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Cartesian traction components.
-        integer, optional, intent(in) :: volume_degree, boundary_degree
-            !! Quadrature degrees.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Prescribed nodal temperatures.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
@@ -161,25 +180,32 @@ contains
         !! Assemble planar elasticity using anisotropic material constants.
         type(mesh), intent(in) :: model
             !! Supported planar mesh.
-        type(anisotropic_elastic_material), intent(in) :: materials(:)
+        type(anisotropic_elastic_material), intent(in), &
+            dimension(:) :: materials
             !! One uniform material or one material per mesh cell.
         integer, intent(in) :: formulation
             !! plane_stress or plane_strain.
-        real(real64), intent(in) :: thickness, body_force(2), time
-            !! Thickness, force per unit volume, and evaluation time.
+        real(real64), intent(in) :: thickness
+            !! Positive reference thickness.
+        real(real64), intent(in) :: body_force(2)
+            !! Dead body force per unit volume.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         character(*), intent(in) :: field_name
             !! Displacement field name.
         type(csr_matrix), intent(out) :: matrix
             !! Unconstrained stiffness, empty on failure.
-        real(real64), allocatable, intent(out) :: rhs(:)
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
             !! Unconstrained loads, unallocated on failure.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Cartesian traction components.
-        integer, optional, intent(in) :: volume_degree, boundary_degree
-            !! Quadrature degrees.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree.
+        integer, optional, intent(in) :: boundary_degree
+            !! Boundary quadrature degree.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Prescribed nodal temperatures.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
@@ -201,7 +227,7 @@ contains
         !! Essential constraints are not applied. Outputs are empty on error.
         type(mesh), intent(in) :: model
             !! XY mesh with supported planar cells and optional boundary lines.
-        class(*), intent(in) :: materials(:)
+        class(*), intent(in), dimension(:) :: materials
             !! Uniform material, or materials in mesh cell array order.
         integer, intent(in) :: formulation
             !! Either plane_stress or plane_strain.
@@ -215,22 +241,22 @@ contains
             !! Finite time passed to boundary value evaluations.
         type(csr_matrix), intent(out) :: matrix
             !! Unconstrained stiffness matrix, empty on failure.
-        real(real64), allocatable, intent(out) :: rhs(:)
+        real(real64), allocatable, intent(out), dimension(:) :: rhs
             !! Unconstrained load vector, unallocated on failure.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        type(neumann_condition), optional, intent(in) :: traction(:)
+        type(neumann_condition), optional, intent(in), dimension(:) :: traction
             !! Prescribed Cartesian traction components on exterior lines.
         integer, optional, intent(in) :: volume_degree
             !! Volume quadrature degree, 2 to 13; quadratic cells require 4.
         integer, optional, intent(in) :: boundary_degree
             !! Boundary quadrature degree, 2 to 13; quadratic lines require 4.
-        real(real64), optional, intent(in) :: temperature_nodes(:)
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
             !! Nodal prescribed temperatures, exclusive with the callback.
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
             !! Prescribed temperature callback.
-        real(real64), optional, intent(in) :: finite_state(:)
+        real(real64), optional, intent(in), dimension(:) :: finite_state
             !! Full displacement for finite-strain residual and tangent.
         logical, optional, intent(out) :: retry
             !! True if the trial deformation cannot be evaluated.

@@ -128,9 +128,13 @@ contains
     subroutine gauss_legendre(n, x, w, error)
         !! Find the roots of the Legendre polynomial using Newton iteration.
         integer, intent(in) :: n
+            !! Number of quadrature points.
         real(real64), intent(out), dimension(:) :: x
+            !! Gauss--Legendre points, with length n.
         real(real64), intent(out), dimension(:) :: w
+            !! Quadrature weights, with length n.
         character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a convergence diagnostic.
         real(real64) :: root, previous, p0, p1, p2, derivative
         integer :: i, j, iter
 

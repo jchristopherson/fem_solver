@@ -169,6 +169,76 @@ constraints must remove the rigid-body modes. The optional final residual
 contains support reactions. See the
 [finite-strain example](../../examples/finite_strain_elasticity.f90).
 
+## Mixed hyperelasticity
+
+`mixed_hyperelastic_problem` provides quasistatic total-Lagrangian
+displacement--pressure elasticity for isotropic elastomers. It supports
+quadratic T6/P1 triangles, Q9/Q1 quadrilaterals, and T10/P1 tetrahedra on
+conforming meshes. Planar problems support both plane strain and plane stress.
+Linear cells, Q8 and H20 serendipity cells, and other solid elements are not
+supported by this formulation. The discrete inf-sup property depends on the
+mesh and displacement boundary conditions; isolated or poorly constrained
+patches can still have spurious pressure modes. The implementation checks
+quadratic edge conformity, but does not establish inf-sup stability or
+uniqueness for an arbitrary mesh.
+
+`mooney_rivlin_material` uses reference-volume potential
+
+$$
+\Psi(F,p) = C_{10}(\bar I_1-3) + C_{01}(\bar I_2-3)
+           + p(J-1) - \frac{p^2}{2K},
+$$
+
+where $J=\det F>0$, $C=F^T F$, $\bar I_1=J^{-2/3}\operatorname{tr}C$,
+and $\bar I_2=J^{-4/3}[(\operatorname{tr}C)^2-\operatorname{tr}(C^2)]/2$.
+Pressure $p$ is **positive in tension**. The initial shear modulus is
+$2(C_{10}+C_{01})$, which must be finite and positive. Set `c01=0` for
+neo-Hookean behavior. Individual coefficients may be negative, but positive
+initial shear modulus does not establish stability over the entire intended
+deformation range; validate fitted parameters over that range.
+
+For near incompressibility, set finite positive `bulk_modulus=K` and leave
+`incompressible` false; pressure equilibrium enforces $J-1=p/K$ in the
+discrete pressure space. Set `incompressible` true to omit the compliance
+term and impose $J=1$ weakly. Exact incompressibility does **not** generally
+make $J$ exactly one at every quadrature point. Plane strain fixes $F_{33}=1$.
+Plane stress locally solves $P_{33}=0$ for a positive thickness stretch,
+then consistently condenses the thickness variable from both mixed equations.
+A failed local relaxation or inverted trial is reported as retryable; material
+or input errors are fatal.
+
+Populate `model`, `dimension`, `materials`, and the optional `body_force` or
+`nodal_force` components. Materials contain one entry or one per mesh cell
+array position. The body force is per reference volume; `nodal_force` contains
+dead forces in displacement DOF order. This path does not directly integrate
+boundary tractions, prescribed temperatures, or thermal expansion. It also
+does not provide mixed transient dynamics or stress recovery.
+
+Call `mixed_hyperelastic_dofs(model, dimension, pressure_dofs, n, error)` to
+obtain the mixed system size and the pressure DOF at each corner node; other
+entries are zero. The first `dimension*node_count` unknowns are node-major
+displacements. The remaining unknowns are $p/s$, where the finite positive
+`pressure_scale=s` defaults to one; its square must be normal and finite.
+The pressure residual is scaled by $s$ as well, preserving the symmetric
+mixed tangent. Choose a scale appropriate to
+the material and units, and check both force and volume residuals: the kernel
+Newton convergence test uses a single norm for the combined system.
+
+Use the kernel's `constraint_manager` and `newton_solver` with a linear solver
+that handles indefinite systems. Apply displacement constraints to the mixed
+DOF indices and remove rigid-body modes on every disconnected component. For
+exact incompressibility, a constant-pressure null mode can occur when the
+displacement boundary conditions leave pressure undetermined; impose a
+pressure gauge only when that mode exists, and verify volume compatibility
+and the full pressure residual afterward. The default GMRES solver can solve
+small indefinite systems, but its optional ILUT factorization can fail on the
+zero pressure diagonal, and it is not a scalable block preconditioner.
+
+Quadrature defaults to degree 4 and may be increased to 13. It is not
+generally exact for these nonlinear integrands, so check quadrature and mesh
+convergence. The [mixed hyperelastic example](../../examples/mixed_hyperelastic.f90)
+shows the DOF map, constraints, and a body-loaded plane-strain solve.
+
 ## Structural dynamics
 
 `assemble_elasticity_mass` constructs a consistent vector mass matrix in

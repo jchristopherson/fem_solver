@@ -18,8 +18,10 @@ contains
         !! Evaluate the prescribed test temperature.
         class(affine_temperature), intent(in) :: this
             !! Callback data.
-        real(real64), intent(in) :: position(3), time
-            !! Physical position and time.
+        real(real64), intent(in) :: position(3)
+            !! Physical evaluation position.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         integer, intent(in) :: cell_index
             !! Mesh cell position.
         integer(int64), intent(in) :: cell_id

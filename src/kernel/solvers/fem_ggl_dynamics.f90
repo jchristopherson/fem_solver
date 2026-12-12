@@ -29,9 +29,9 @@ module fem_ggl_dynamics
             import :: holonomic_constraints, real64
             class(holonomic_constraints), intent(inout) :: this
                 !! Constraint data and trial workspace.
-            real(real64), intent(in) :: u(:)
+            real(real64), intent(in), dimension(:) :: u
                 !! Full displacement.
-            real(real64), intent(out) :: value(:)
+            real(real64), intent(out), dimension(:) :: value
                 !! Constraint residuals.
             integer, intent(out) :: status
                 !! Kernel nonlinear status.
@@ -43,9 +43,9 @@ module fem_ggl_dynamics
             import :: holonomic_constraints, real64
             class(holonomic_constraints), intent(inout) :: this
                 !! Constraint data and trial workspace.
-            real(real64), intent(in) :: u(:)
+            real(real64), intent(in), dimension(:) :: u
                 !! Full displacement.
-            real(real64), intent(out) :: jacobian(:,:)
+            real(real64), intent(out), dimension(:,:) :: jacobian
                 !! Constraint-by-displacement Jacobian.
             integer, intent(out) :: status
                 !! Kernel nonlinear status.
@@ -58,9 +58,13 @@ module fem_ggl_dynamics
             import :: holonomic_constraints, real64
             class(holonomic_constraints), intent(inout) :: this
                 !! Constraint data and trial workspace.
-            real(real64), intent(in) :: u(:), direction(:), velocity(:)
-                !! Displacement, coordinate derivative and velocity.
-            real(real64), intent(out) :: value(:)
+            real(real64), intent(in), dimension(:) :: u
+                !! Full displacement.
+            real(real64), intent(in), dimension(:) :: direction
+                !! Constraint Jacobian directional derivative argument.
+            real(real64), intent(in), dimension(:) :: velocity
+                !! Velocity vector.
+            real(real64), intent(out), dimension(:) :: value
                 !! One curvature term per constraint.
             integer, intent(out) :: status
                 !! Kernel nonlinear status.
@@ -72,13 +76,18 @@ module fem_ggl_dynamics
     type :: ggl_context
         !! Per-solve model, constraints, matrices and diagnostic.
         class(dynamic_problem), pointer :: problem => null()
+            !! Borrowed force model.
         class(holonomic_constraints), pointer :: constraints => null()
+            !! Borrowed holonomic constraint callbacks.
         type(csr_matrix), pointer :: mass => null(), damping => null()
+            !! Borrowed mass and optional damping matrices.
         character(:), allocatable :: message
+            !! Diagnostic retained across callback boundaries.
     end type
     type :: ggl_argument
         !! Indirection permits a callback to preserve a diagnostic.
         type(ggl_context), pointer :: context => null()
+            !! Context for the current GGL integration.
     end type
 contains
 ! ------------------------------------------------------------------------------
@@ -97,26 +106,34 @@ contains
             !! Constant nonsingular physical mass matrix.
         type(bdf), intent(inout) :: solver
             !! Caller-configured DIFFEQ BDF integrator.
-        real(real64), intent(in) :: times(:), initial_u(:), initial_v(:)
-            !! Increasing time grid and consistent displacement/velocity.
+        real(real64), intent(in), dimension(:) :: times
+            !! Increasing integration time grid.
+        real(real64), intent(in), dimension(:) :: initial_u
+            !! Constraint-consistent initial displacement.
+        real(real64), intent(in), dimension(:) :: initial_v
+            !! Constraint-consistent initial velocity.
         real(real64), intent(in) :: constraint_tolerance
             !! Absolute tolerance for both g and G*v initially.
-        real(real64), allocatable, intent(out) :: output_times(:)
+        real(real64), allocatable, intent(out), dimension(:) :: output_times
             !! Returned times, unallocated on failure.
-        real(real64), allocatable, intent(out) :: displacements(:,:)
+        real(real64), allocatable, intent(out), dimension(:,:) :: displacements
             !! Full displacement at each output time.
-        real(real64), allocatable, intent(out) :: velocities(:,:)
+        real(real64), allocatable, intent(out), dimension(:,:) :: velocities
             !! Physical velocity at each output time.
-        real(real64), allocatable, intent(out) :: force_multipliers(:,:)
+        real(real64), allocatable, intent(out), &
+            dimension(:,:) :: force_multipliers
             !! GGL force multipliers, one column per time.
-        real(real64), allocatable, intent(out) :: kinematic_multipliers(:,:)
+        real(real64), allocatable, intent(out), &
+            dimension(:,:) :: kinematic_multipliers
             !! GGL kinematic multipliers, one column per time.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
         type(csr_matrix), optional, target, intent(in) :: damping
             !! Optional constant viscous damping matrix.
-        real(real64), optional, intent(in) :: alpha, beta
-            !! Nonnegative GGL stabilization rates; each defaults to one.
+        real(real64), optional, intent(in) :: alpha
+            !! Nonnegative GGL stabilization rate; defaults to one.
+        real(real64), optional, intent(in) :: beta
+            !! Nonnegative GGL stabilization rate; defaults to one.
         type(ggl_container) :: equations
         type(ode_callback_error) :: status
         type(ggl_context), target :: context
@@ -268,9 +285,11 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine ggl_force(time, state, force, status, args)
         !! Return applied force excluding the GGL multiplier forces.
-        real(real64), intent(in) :: time, state(:)
-            !! Evaluation time and [displacement,velocity].
-        real(real64), intent(out) :: force(:)
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: state
+            !! Full trial displacement followed by physical velocity.
+        real(real64), intent(out), dimension(:) :: force
             !! Applied force.
         type(ode_callback_error), intent(out) :: status
             !! DIFFEQ callback status.
@@ -308,8 +327,10 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine ggl_mass(time, u, mass, status, args)
         !! Supply the constant physical mass matrix to DIFFEQ.
-        real(real64), intent(in) :: time, u(:)
-            !! Unused evaluation time and displacement.
+        real(real64), intent(in) :: time
+            !! Evaluation time, unused for constant mass.
+        real(real64), intent(in), dimension(:) :: u
+            !! Trial displacement, unused for constant mass.
         type(csr_matrix), intent(out) :: mass
             !! Physical mass matrix.
         type(ode_callback_error), intent(out) :: status
@@ -331,9 +352,11 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine ggl_constraint(time, u, value, status, args)
         !! Evaluate autonomous constraint residuals.
-        real(real64), intent(in) :: time, u(:)
-            !! Time is unused; constraints depend only on displacement.
-        real(real64), intent(out) :: value(:)
+        real(real64), intent(in) :: time
+            !! Evaluation time; unused by autonomous constraints.
+        real(real64), intent(in), dimension(:) :: u
+            !! Full displacement.
+        real(real64), intent(out), dimension(:) :: value
             !! Position constraint residuals.
         type(ode_callback_error), intent(out) :: status
             !! DIFFEQ callback status.
@@ -363,9 +386,11 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine ggl_jacobian(time, u, jacobian, status, args)
         !! Evaluate the autonomous constraint Jacobian.
-        real(real64), intent(in) :: time, u(:)
-            !! Time is unused; constraints depend only on displacement.
-        real(real64), intent(out) :: jacobian(:,:)
+        real(real64), intent(in) :: time
+            !! Evaluation time; unused by autonomous constraints.
+        real(real64), intent(in), dimension(:) :: u
+            !! Full displacement.
+        real(real64), intent(out), dimension(:,:) :: jacobian
             !! Constraint-by-displacement Jacobian.
         type(ode_callback_error), intent(out) :: status
             !! DIFFEQ callback status.
@@ -395,9 +420,15 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine ggl_curvature(time, u, direction, velocity, value, status, args)
         !! Evaluate the directional constraint curvature.
-        real(real64), intent(in) :: time, u(:), direction(:), velocity(:)
-            !! Time is unused; remaining arrays are the trial state.
-        real(real64), intent(out) :: value(:)
+        real(real64), intent(in) :: time
+            !! Evaluation time; unused by autonomous constraints.
+        real(real64), intent(in), dimension(:) :: u
+            !! Full displacement.
+        real(real64), intent(in), dimension(:) :: direction
+            !! Constraint Jacobian directional derivative argument.
+        real(real64), intent(in), dimension(:) :: velocity
+            !! Velocity vector.
+        real(real64), intent(out), dimension(:) :: value
             !! Constraint curvature terms.
         type(ode_callback_error), intent(out) :: status
             !! DIFFEQ callback status.

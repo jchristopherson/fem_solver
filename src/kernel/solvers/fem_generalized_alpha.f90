@@ -58,9 +58,13 @@ module fem_generalized_alpha
     type, extends(nonlinear_problem) :: step_problem
         !! Effective nonlinear equilibrium for one generalized-alpha step.
         class(dynamic_problem), pointer :: model => null()
+            !! Borrowed dynamic force model.
         type(csr_matrix), pointer :: mass => null(), damping => null()
+            !! Borrowed mass and optional damping matrices.
         real(real64), allocatable :: u(:), v(:), a(:)
+            !! Displacement, velocity, and acceleration at the step start.
         real(real64) :: time, h, alpha_m, alpha_f, beta, gamma
+            !! Start time, step size, and generalized-alpha parameters.
         logical :: trial_retry = .false.
             !! Most recent force evaluation reported a recoverable trial.
     contains
@@ -74,9 +78,11 @@ module fem_generalized_alpha
             import :: dynamic_problem, real64
             class(dynamic_problem), intent(inout) :: this
                 !! Problem data and uncommitted workspace.
-            real(real64), intent(in) :: time, x(:)
-                !! Evaluation time and full displacement.
-            real(real64), intent(out) :: residual(:)
+            real(real64), intent(in) :: time
+                !! Evaluation time.
+            real(real64), intent(in), dimension(:) :: x
+                !! Trial displacement vector.
+            real(real64), intent(out), dimension(:) :: residual
                 !! Full force residual on success.
             integer, intent(out) :: status
                 !! Kernel nonlinear status.
@@ -88,8 +94,10 @@ module fem_generalized_alpha
             import :: dynamic_problem, real64, csr_matrix
             class(dynamic_problem), intent(inout) :: this
                 !! Problem data and uncommitted workspace.
-            real(real64), intent(in) :: time, x(:)
-                !! Evaluation time and full displacement.
+            real(real64), intent(in) :: time
+                !! Evaluation time.
+            real(real64), intent(in), dimension(:) :: x
+                !! Trial displacement vector.
             type(csr_matrix), intent(out) :: tangent
                 !! Full sparse force tangent on success.
             character(:), allocatable, intent(out) :: error
@@ -114,18 +122,21 @@ contains
             !! Newton controls.
         type(generalized_alpha_options), intent(in) :: options
             !! Fixed or adaptive integration controls.
-        real(real64), intent(in) :: times(:)
+        real(real64), intent(in), dimension(:) :: times
             !! Increasing time grid; two entries return all accepted steps.
-        real(real64), intent(in) :: initial_u(:), initial_v(:), initial_a(:)
-            !! Constraint-consistent state and equilibrium-consistent
-            !! acceleration.
-        real(real64), allocatable, intent(out) :: output_times(:)
+        real(real64), intent(in), dimension(:) :: initial_u
+            !! Constraint-consistent initial displacement.
+        real(real64), intent(in), dimension(:) :: initial_v
+            !! Constraint-consistent initial velocity.
+        real(real64), intent(in), dimension(:) :: initial_a
+            !! Equilibrium-consistent initial acceleration.
+        real(real64), allocatable, intent(out), dimension(:) :: output_times
             !! Output times, unallocated on failure.
-        real(real64), allocatable, intent(out) :: displacements(:,:)
+        real(real64), allocatable, intent(out), dimension(:,:) :: displacements
             !! Full nodal displacements, one column per time.
-        real(real64), allocatable, intent(out) :: velocities(:,:)
+        real(real64), allocatable, intent(out), dimension(:,:) :: velocities
             !! Full nodal velocities, one column per time.
-        real(real64), allocatable, intent(out) :: accelerations(:,:)
+        real(real64), allocatable, intent(out), dimension(:,:) :: accelerations
             !! Full nodal accelerations, one column per time.
         type(generalized_alpha_info), intent(out) :: info
             !! Integration diagnostics including the last accepted time.
@@ -243,13 +254,21 @@ contains
     subroutine append_state(time, u, v, a, stored_t, stored_u, stored_v, &
         stored_a, count)
         !! Append an accepted state to geometrically growing output arrays.
-        real(real64), intent(in) :: time, u(:), v(:), a(:)
-            !! Accepted time and state.
-        real(real64), allocatable, intent(inout) :: stored_t(:)
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: u
+            !! Full displacement.
+        real(real64), intent(in), dimension(:) :: v
+            !! Constraint-consistent velocity.
+        real(real64), intent(in), dimension(:) :: a
+            !! Constraint-consistent acceleration.
+        real(real64), allocatable, intent(inout), dimension(:) :: stored_t
             !! Buffered times.
-        real(real64), allocatable, intent(inout) :: stored_u(:,:), stored_v(:,:)
-            !! Buffered displacements and velocities.
-        real(real64), allocatable, intent(inout) :: stored_a(:,:)
+        real(real64), allocatable, intent(inout), dimension(:,:) :: stored_u
+            !! Buffered accepted displacements.
+        real(real64), allocatable, intent(inout), dimension(:,:) :: stored_v
+            !! Buffered accepted velocities.
+        real(real64), allocatable, intent(inout), dimension(:,:) :: stored_a
             !! Buffered accelerations.
         integer, intent(inout) :: count
             !! Number of stored states.
@@ -290,13 +309,24 @@ contains
             !! Solver for constrained Newton corrections.
         type(newton_solver), intent(in) :: newton
             !! Newton and line-search controls.
-        real(real64), intent(in) :: time, step, rho_infinity
-            !! Start time, positive step and spectral radius in [0,1].
-        real(real64), intent(in) :: u(:), v(:), a(:)
-            !! Constraint-consistent displacement, velocity and acceleration.
-        real(real64), allocatable, intent(out) :: next_u(:), next_v(:)
-        real(real64), allocatable, intent(out) :: next_a(:)
-            !! New state; all outputs are unallocated on failure.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in) :: step
+            !! Positive time step.
+        real(real64), intent(in) :: rho_infinity
+            !! High-frequency spectral radius in [0,1].
+        real(real64), intent(in), dimension(:) :: u
+            !! Full displacement.
+        real(real64), intent(in), dimension(:) :: v
+            !! Constraint-consistent velocity.
+        real(real64), intent(in), dimension(:) :: a
+            !! Constraint-consistent acceleration.
+        real(real64), allocatable, intent(out), dimension(:) :: next_u
+            !! End displacement, unallocated on failure.
+        real(real64), allocatable, intent(out), dimension(:) :: next_v
+            !! End velocity, unallocated on failure.
+        real(real64), allocatable, intent(out), dimension(:) :: next_a
+            !! End acceleration, unallocated on failure.
         type(nonlinear_solver_info), intent(out) :: info
             !! Newton solve diagnostics.
         character(:), allocatable, intent(out) :: error
@@ -438,22 +468,42 @@ contains
             !! Solver for constrained Newton corrections.
         type(newton_solver), intent(in) :: newton
             !! Newton and line-search controls.
-        real(real64), intent(in) :: time, step, min_step, max_step, rho_infinity
-            !! Initial step, bounds and high-frequency spectral radius.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in) :: step
+            !! Positive time step.
+        real(real64), intent(in) :: min_step
+            !! Positive minimum adaptive time step.
+        real(real64), intent(in) :: max_step
+            !! Positive maximum adaptive time step.
+        real(real64), intent(in) :: rho_infinity
+            !! High-frequency spectral radius in [0,1].
         real(real64), intent(in) :: relative_tolerance
             !! Nonnegative relative error tolerance.
-        real(real64), intent(in) :: displacement_tolerance, velocity_tolerance
-            !! Positive absolute error tolerances for displacement and velocity.
+        real(real64), intent(in) :: displacement_tolerance
+            !! Positive absolute displacement error tolerance.
+        real(real64), intent(in) :: velocity_tolerance
+            !! Positive absolute velocity error tolerance.
         integer, intent(in) :: max_attempts
             !! Maximum number of full-step/half-step comparisons.
-        real(real64), intent(in) :: u(:), v(:), a(:)
-            !! Constraint-consistent start state.
-        real(real64), allocatable, intent(out) :: next_u(:), next_v(:)
-        real(real64), allocatable, intent(out) :: next_a(:)
-            !! Accepted end state; unallocated on failure.
-        real(real64), intent(out) :: accepted_step, suggested_step
+        real(real64), intent(in), dimension(:) :: u
+            !! Full displacement.
+        real(real64), intent(in), dimension(:) :: v
+            !! Constraint-consistent velocity.
+        real(real64), intent(in), dimension(:) :: a
+            !! Constraint-consistent acceleration.
+        real(real64), allocatable, intent(out), dimension(:) :: next_u
+            !! End displacement, unallocated on failure.
+        real(real64), allocatable, intent(out), dimension(:) :: next_v
+            !! End velocity, unallocated on failure.
+        real(real64), allocatable, intent(out), dimension(:) :: next_a
+            !! Accepted end acceleration, unallocated on failure.
+        real(real64), intent(out) :: accepted_step
+            !! Accepted time step.
+        real(real64), intent(out) :: suggested_step
+            !! Suggested next time step.
         real(real64), intent(out) :: error_estimate
-            !! Accepted and suggested steps, and scaled local error estimate.
+            !! Scaled local error estimate.
         integer, intent(out) :: attempts
             !! Number of attempted comparisons.
         type(nonlinear_solver_info), intent(out) :: info
@@ -587,8 +637,10 @@ contains
 ! ------------------------------------------------------------------------------
     logical function compatible(x, expected)
         !! Check a full state against its affine reconstruction.
-        real(real64), intent(in) :: x(:), expected(:)
-            !! Actual and reconstructed vectors.
+        real(real64), intent(in), dimension(:) :: x
+            !! Vector to check.
+        real(real64), intent(in), dimension(:) :: expected
+            !! Expected or reconstructed vector.
         compatible = all(abs(x-expected) <= &
             64d0*epsilon(1d0)*max(1d0,abs(x),abs(expected)))
     end function
@@ -597,10 +649,12 @@ contains
         !! Recover end-of-step velocity and acceleration from displacement.
         class(step_problem), intent(in) :: this
             !! Step context.
-        real(real64), intent(in) :: x(:)
+        real(real64), intent(in), dimension(:) :: x
             !! End-of-step displacement.
-        real(real64), allocatable, intent(out) :: velocity(:), acceleration(:)
-            !! End-of-step velocity and acceleration.
+        real(real64), allocatable, intent(out), dimension(:) :: velocity
+            !! End-of-step velocity.
+        real(real64), allocatable, intent(out), dimension(:) :: acceleration
+            !! End-of-step acceleration.
         acceleration = (x-this%u-this%h*this%v- &
             this%h*this%h*(0.5d0-this%beta)*this%a)/ &
             (this%beta*this%h*this%h)
@@ -612,9 +666,9 @@ contains
         !! Evaluate weighted force, inertia and optional damping.
         class(step_problem), intent(inout) :: this
             !! Effective step context.
-        real(real64), intent(in) :: x(:)
+        real(real64), intent(in), dimension(:) :: x
             !! Trial end-of-step displacement.
-        real(real64), intent(out) :: residual(:)
+        real(real64), intent(out), dimension(:) :: residual
             !! Effective residual on success.
         integer, intent(out) :: status
             !! Kernel nonlinear evaluation status.
@@ -641,7 +695,7 @@ contains
         !! Assemble the consistent effective tangent.
         class(step_problem), intent(inout) :: this
             !! Effective step context.
-        real(real64), intent(in) :: x(:)
+        real(real64), intent(in), dimension(:) :: x
             !! Trial end-of-step displacement.
         type(csr_matrix), intent(out) :: tangent
             !! Effective tangent on success.

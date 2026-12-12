@@ -24,8 +24,10 @@ contains
         !! Evaluate the time-dependent capacity or a requested failure.
         class(variable_capacity), intent(in) :: this
             !! Test controls.
-        real(real64), intent(in) :: position(3), time
-            !! Quadrature position and time.
+        real(real64), intent(in) :: position(3)
+            !! Physical evaluation position.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
         integer, intent(in) :: cell_index
             !! Mesh cell position.
         integer(int64), intent(in) :: cell_id
@@ -44,14 +46,20 @@ contains
         !! Evaluate a linear state-dependent conductivity.
         class(state_conductivity), intent(in) :: this
             !! Test data.
-        real(real64), intent(in) :: position(3), time, state
-            !! Quadrature position, time and interpolated state.
+        real(real64), intent(in) :: position(3)
+            !! Physical evaluation position.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in) :: state
+            !! Interpolated state.
         integer, intent(in) :: cell_index
             !! Mesh cell position.
         integer(int64), intent(in) :: cell_id
             !! External cell identifier.
-        real(real64), intent(out) :: value, derivative
-            !! Conductivity and its state derivative.
+        real(real64), intent(out) :: value
+            !! Evaluated conductivity.
+        real(real64), intent(out) :: derivative
+            !! Conductivity derivative with respect to state.
         character(:), allocatable, intent(out) :: error
             !! Empty success status.
         value = 2d0+state
@@ -61,6 +69,7 @@ contains
 end module
 
 program fem_transient_diffusion_tests
+    !! Verify transient diffusion integration and callback behavior.
     use iso_fortran_env, only : real64, int64
     use diffeq, only : bdf
     use fem_kernel, only : mesh, constraint_manager, cell_quadrilateral, &

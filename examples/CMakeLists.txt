@@ -17,6 +17,8 @@ add_executable(solid_thermal_expansion solid_thermal_expansion.f90)
 target_link_libraries(solid_thermal_expansion PRIVATE ${PROJECT_NAME})
 add_executable(finite_strain_elasticity finite_strain_elasticity.f90)
 target_link_libraries(finite_strain_elasticity PRIVATE ${PROJECT_NAME})
+add_executable(mixed_hyperelastic mixed_hyperelastic.f90)
+target_link_libraries(mixed_hyperelastic PRIVATE ${PROJECT_NAME})
 add_executable(transient_diffusion transient_diffusion.f90)
 target_link_libraries(transient_diffusion PRIVATE ${PROJECT_NAME})
 add_executable(transient_elasticity transient_elasticity.f90)
@@ -27,7 +29,7 @@ set_target_properties(steady_diffusion piecewise_diffusion
     neumann_tensor_diffusion tetrahedral_diffusion
     quadratic_hexahedral_diffusion nonlinear_diffusion
     planar_elasticity solid_thermal_expansion finite_strain_elasticity
-    transient_diffusion transient_elasticity PROPERTIES
+    mixed_hyperelastic transient_diffusion transient_elasticity PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
 )
 
@@ -51,6 +53,7 @@ if(BUILD_TESTING)
         COMMAND solid_thermal_expansion solid_thermal_expansion_example.vtu)
     add_test(NAME fem_finite_strain_elasticity_example
         COMMAND finite_strain_elasticity)
+    add_test(NAME fem_mixed_hyperelastic_example COMMAND mixed_hyperelastic)
     add_test(NAME fem_transient_diffusion_example COMMAND transient_diffusion)
     add_test(NAME fem_transient_elasticity_example COMMAND transient_elasticity)
     set_tests_properties(fem_steady_diffusion_example
@@ -58,7 +61,7 @@ if(BUILD_TESTING)
         fem_tetrahedral_diffusion_example
         fem_quadratic_hexahedral_diffusion_example fem_nonlinear_diffusion_example
         fem_planar_elasticity_example fem_solid_thermal_expansion_example
-        fem_finite_strain_elasticity_example
+        fem_finite_strain_elasticity_example fem_mixed_hyperelastic_example
         fem_transient_diffusion_example fem_transient_elasticity_example
         PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
@@ -80,7 +83,7 @@ if(BUILD_TESTING)
             fem_tetrahedral_diffusion_example
             fem_quadratic_hexahedral_diffusion_example fem_nonlinear_diffusion_example
             fem_planar_elasticity_example fem_solid_thermal_expansion_example
-            fem_finite_strain_elasticity_example
+            fem_finite_strain_elasticity_example fem_mixed_hyperelastic_example
             fem_transient_diffusion_example fem_transient_elasticity_example
             APPEND PROPERTY
             ENVIRONMENT_MODIFICATION

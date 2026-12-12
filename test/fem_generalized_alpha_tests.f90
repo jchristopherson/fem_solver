@@ -24,9 +24,11 @@ contains
         !! Evaluate unit spring force.
         class(oscillator), intent(inout) :: this
             !! Oscillator.
-        real(real64), intent(in) :: time, x(:)
-            !! Time and displacement.
-        real(real64), intent(out) :: residual(:)
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: x
+            !! Trial displacement vector.
+        real(real64), intent(out), dimension(:) :: residual
             !! Force residual.
         integer, intent(out) :: status
             !! Successful callback status.
@@ -45,8 +47,10 @@ contains
         !! Evaluate unit spring tangent.
         class(oscillator), intent(inout) :: this
             !! Oscillator.
-        real(real64), intent(in) :: time, x(:)
-            !! Time and displacement.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64), intent(in), dimension(:) :: x
+            !! Trial displacement vector.
         type(csr_matrix), intent(out) :: tangent
             !! Unit spring tangent.
         character(:), allocatable, intent(out) :: error
@@ -304,8 +308,10 @@ contains
 
     real(real64) function adaptive_error(tolerance, rho) result(error_norm)
         !! Integrate the oscillator with adaptive steps to a fixed end time.
-        real(real64), intent(in) :: tolerance, rho
-            !! Relative and absolute tolerance and spectral radius.
+        real(real64), intent(in) :: tolerance
+            !! Relative and absolute solver tolerance.
+        real(real64), intent(in) :: rho
+            !! High-frequency spectral radius.
         real(real64), allocatable :: x(:), xd(:), xdd(:), xn(:), vn(:), an(:)
         real(real64) :: time, h, taken, next_h, err
         integer :: count, trials
