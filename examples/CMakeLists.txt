@@ -29,6 +29,8 @@ add_executable(joule_heating joule_heating.f90)
 target_link_libraries(joule_heating PRIVATE ${PROJECT_NAME})
 add_executable(steady_thermal steady_thermal.f90)
 target_link_libraries(steady_thermal PRIVATE ${PROJECT_NAME})
+add_executable(electrostatics electrostatics.f90)
+target_link_libraries(electrostatics PRIVATE ${PROJECT_NAME})
 add_executable(beam_cantilever beam_cantilever.f90)
 target_link_libraries(beam_cantilever PRIVATE ${PROJECT_NAME})
 add_executable(beam_dynamics beam_dynamics.f90)
@@ -42,7 +44,8 @@ set_target_properties(steady_diffusion piecewise_diffusion
     quadratic_hexahedral_diffusion nonlinear_diffusion
     planar_elasticity solid_thermal_expansion finite_strain_elasticity
     mixed_hyperelastic transient_diffusion transient_elasticity modal_elasticity joule_heating
-    steady_thermal beam_cantilever beam_dynamics shell_dynamics PROPERTIES
+    steady_thermal electrostatics beam_cantilever beam_dynamics shell_dynamics
+    PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
 )
 
@@ -74,6 +77,8 @@ if(BUILD_TESTING)
         COMMAND joule_heating joule_heating_example.vtu)
     add_test(NAME fem_steady_thermal_example
         COMMAND steady_thermal steady_thermal_example.vtu)
+    add_test(NAME fem_electrostatics_example
+        COMMAND electrostatics electrostatics_example.vtu)
     add_test(NAME fem_beam_cantilever_example COMMAND beam_cantilever)
     add_test(NAME fem_beam_dynamics_example COMMAND beam_dynamics)
     add_test(NAME fem_shell_dynamics_example COMMAND shell_dynamics)
@@ -87,6 +92,7 @@ if(BUILD_TESTING)
         fem_modal_elasticity_example
         fem_joule_heating_example
         fem_steady_thermal_example
+        fem_electrostatics_example
         fem_beam_cantilever_example
         fem_beam_dynamics_example
         fem_shell_dynamics_example
@@ -115,6 +121,7 @@ if(BUILD_TESTING)
             fem_modal_elasticity_example
             fem_joule_heating_example
             fem_steady_thermal_example
+            fem_electrostatics_example
             fem_beam_cantilever_example
             fem_beam_dynamics_example
             fem_shell_dynamics_example
@@ -164,6 +171,14 @@ if (${BUILD_SHARED_LIBS} AND WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy
         $<TARGET_RUNTIME_DLLS:steady_thermal>
         $<TARGET_FILE_DIR:steady_thermal>
+        COMMAND_EXPAND_LISTS
+    )
+    add_custom_command(
+        TARGET electrostatics
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+        $<TARGET_RUNTIME_DLLS:electrostatics>
+        $<TARGET_FILE_DIR:electrostatics>
         COMMAND_EXPAND_LISTS
     )
     add_custom_command(

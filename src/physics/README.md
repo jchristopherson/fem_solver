@@ -1,5 +1,22 @@
 # Physics
 
+## Dielectric electrostatics
+
+`electrostatic_problem` describes linear dielectric electrostatics on planar
+XY and spatial XYZ meshes. It uses absolute scalar permittivity in F/m and
+free-charge density in C/m^3. Planar models are interpreted per unit depth.
+`assemble_electrostatic_potential` assembles the potential equation and
+supports natural and generalized Robin boundary data.
+
+The application routine `solve_electrostatics` applies affine constraints,
+solves the reduced system using a caller-supplied linear solver, and returns
+the nodal potential. Its field report contains electric field and electric
+displacement at volume quadrature points, with cell IDs, positions, and
+weights. Electric displacement is the outward physical flux convention used
+by the diffusion kernel. This dielectric model is separate from
+`electrical_conduction_problem`, which uses conductivity and supports
+Joule-heating source evaluation.
+
 ## Curved small-strain shells
 
 `assemble_shell_3d` assembles unconstrained linear elastic stiffness and

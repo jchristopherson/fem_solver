@@ -1,25 +1,13 @@
+add_subdirectory(heat_transfer)
+add_subdirectory(electrical)
+add_subdirectory(diffusion)
+add_subdirectory(elasticity)
+
 set(FEM_PHYSICS_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/heat_transfer/fem_thermal.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/heat_transfer/fem_temperature_transfer.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/electrical/fem_electrical.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion_nonlinear.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion_transient.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion_neumann.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity_materials.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_beam.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_beam_dynamic.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_shell_geometry.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_shell_mass.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_shell.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity_mass.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_finite_strain_material.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_hyperelastic_material.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity_3d.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_finite_strain_problem.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_mixed_hyperelastic.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity_dynamic.f90
+    ${FEM_PHYSICS_HEAT_TRANSFER_SOURCES}
+    ${FEM_PHYSICS_ELECTRICAL_SOURCES}
+    ${FEM_PHYSICS_DIFFUSION_SOURCES}
+    ${FEM_PHYSICS_ELASTICITY_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_physics.f90
     PARENT_SCOPE
 )

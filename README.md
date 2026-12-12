@@ -1,9 +1,12 @@
 # fem_solver
 
 A finite element library organized into a format-independent kernel, a physics
-tier, and an application tier. The latter two tiers are currently placeholders.
-See the [kernel documentation](src/kernel/README.md) for implemented kernel
-features and APIs.
+tier, and an application tier. The kernel provides mesh, assembly, constraint,
+solver, and I/O facilities; the physics tier includes diffusion, thermal,
+electrical, and structural analyses. The application tier currently provides a
+constrained linear-system workflow and dielectric electrostatics analysis.
+See the [kernel documentation](src/kernel/README.md) for kernel APIs and the
+[application documentation](src/application/README.md) for end-to-end workflows.
 
 ## Dependencies
 

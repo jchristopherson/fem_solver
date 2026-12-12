@@ -1,0 +1,9 @@
+set(FEM_KERNEL_SOLVERS_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/fem_linear_solvers.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/fem_modal.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/fem_nonlinear_solvers.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/fem_generalized_alpha.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/fem_bdf_dynamics.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/fem_ggl_dynamics.f90
+    PARENT_SCOPE
+)

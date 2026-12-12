@@ -1,23 +1,19 @@
+add_subdirectory(mesh)
+add_subdirectory(io)
+add_subdirectory(constraints)
+add_subdirectory(elements)
+add_subdirectory(quadrature)
+add_subdirectory(assembly)
+add_subdirectory(solvers)
+
 set(FEM_KERNEL_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/mesh/fem_mesh.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/mesh/fem_regions.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/io/fem_mesh_io.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/io/fem_gmsh.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/io/fem_vtu.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/io/fem_csv.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/constraints/fem_boundary_conditions.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elements/fem_elements.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/elements/fem_mapping.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/quadrature/fem_quadrature.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/assembly/fem_assembly.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/constraints/fem_dirichlet.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/constraints/fem_constraints.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_linear_solvers.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_modal.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_nonlinear_solvers.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_generalized_alpha.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_bdf_dynamics.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_ggl_dynamics.f90
+    ${FEM_KERNEL_MESH_SOURCES}
+    ${FEM_KERNEL_IO_SOURCES}
+    ${FEM_KERNEL_CONSTRAINTS_SOURCES}
+    ${FEM_KERNEL_ELEMENTS_SOURCES}
+    ${FEM_KERNEL_QUADRATURE_SOURCES}
+    ${FEM_KERNEL_ASSEMBLY_SOURCES}
+    ${FEM_KERNEL_SOLVERS_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_kernel.f90
     PARENT_SCOPE
 )

@@ -2,6 +2,7 @@ module fem_physics
     !! An umbrella module for the FEM_SOLVER physics functionallity.,
     use fem_thermal
     use fem_temperature_transfer
+    use fem_electrostatics
     use fem_electrical
     use fem_diffusion
     use fem_diffusion_nonlinear
