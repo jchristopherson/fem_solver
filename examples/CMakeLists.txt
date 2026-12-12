@@ -40,11 +40,8 @@ set_target_properties(steady_diffusion piecewise_diffusion
     quadratic_hexahedral_diffusion nonlinear_diffusion
     planar_elasticity solid_thermal_expansion finite_strain_elasticity
     mixed_hyperelastic transient_diffusion transient_elasticity joule_heating
-    steady_thermal beam_cantilever beam_dynamics PROPERTIES
+    steady_thermal beam_cantilever beam_dynamics shell_dynamics PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
-)
-set_target_properties(shell_dynamics PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/shell_dynamics"
 )
 
 if(BUILD_TESTING)
