@@ -3,4 +3,5 @@ module fem_application
     use fem_linear_analysis
     use fem_electrostatic_analysis
     use fem_structural_analysis
+    use fem_beam_shell_analysis
 end module

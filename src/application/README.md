@@ -47,6 +47,25 @@ current beam and shell formulations do not include geometric prestress.
 Consistent shell mass has massless drilling rotations, so modal constraints
 or basis-size controls may need to account for a singular mass matrix.
 
+### Mixed beam-shell structures
+
+`beam_shell_model` holds one beam mesh and one Q8 shell mesh with their
+respective section, material, geometry, and (for modal analysis) density data.
+Call `initialize_beam_shell_dof_map` before defining constraints or global
+loads. The resulting `beam_shell_dof_map` orders nodes as all beam nodes
+followed by shell-only nodes, and provides each component's mapping into six
+global DOFs per union node. Only matching external node IDs are merged;
+coordinates for a shared ID must agree to floating-point roundoff. Coincident
+nodes with different IDs remain distinct and can be coupled with explicit
+constraints.
+
+`solve_beam_shell_static` and `solve_beam_shell_modes` assemble component
+matrices independently, map them into the union ordering, and add their
+contributions at shared DOFs. Static solves accept optional global loads and
+the beam/shell thermal inputs supported by the component workflows. Modal
+solves require beam and shell densities and return full mass-normalized modes
+in the union-node DOF order.
+
 For example, after configuring the mesh, section, constraints, and linear
 solver, a beam static solve can be written as:
 
