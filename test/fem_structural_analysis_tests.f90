@@ -1,0 +1,243 @@
+! Copyright (c) 2026 Jason Christopherson
+! SPDX-License-Identifier: MIT
+program fem_structural_analysis_tests
+    !! Verify static and modal application workflows for beams and shells.
+    use iso_fortran_env, only : real64, int64
+    use fem_application, only : solve_beam_static, solve_shell_static, &
+        solve_beam_modes, solve_shell_modes
+    use fem_kernel, only : mesh, constraint_manager, csr_gmres_solver, &
+        iterative_solver_info, modal_options, modal_info, cell_line, &
+        cell_quadrilateral8
+    use fem_physics, only : beam_section, beam_timoshenko, &
+        beam_euler_bernoulli, &
+        isotropic_elastic_material
+    implicit none
+
+    call test_beam_static()
+    call test_beam_modes()
+    call test_shell_static()
+    call test_shell_modes()
+contains
+! ------------------------------------------------------------------------------
+    subroutine test_beam_static()
+        !! Check the application static solve against cantilever deflection.
+        type(mesh) :: model
+        type(beam_section) :: section
+        type(constraint_manager) :: constraints
+        type(csr_gmres_solver) :: solver
+        type(iterative_solver_info) :: info
+        real(real64), allocatable :: displacement(:)
+        real(real64) :: loads(12), invalid_loads(11), expected
+        character(:), allocatable :: error
+
+        call make_beam(model,section)
+        call initialize_fixed_dofs(12,[7,8,9,10,11,12],constraints,error)
+        call require(error == '', 'initialize beam constraints: '//error)
+        loads = 0d0
+        loads(8) = -1000d0
+        solver%relative_tolerance = 1d-12
+        call solve_beam_static(model,[section],beam_timoshenko,constraints, &
+            solver,displacement,info,error,applied_loads=loads)
+        call require(error == '', 'solve static beam: '//error)
+        expected = -1000d0*(1d0/(3d0*section%young*section%iz) + &
+            1d0/(section%shear*section%shear_area_y))
+        call require(abs(displacement(8)-expected) < 1d-10, &
+            'beam application gives analytical cantilever deflection')
+        call solve_beam_static(model,[section],beam_euler_bernoulli, &
+            constraints,solver,displacement,info,error,applied_loads=loads)
+        call require(error == '', 'solve Euler-Bernoulli beam: '//error)
+        expected = -1000d0/(3d0*section%young*section%iz)
+        call require(abs(displacement(8)-expected) < 1d-10, &
+            'Euler-Bernoulli beam uses the selected formulation')
+        invalid_loads = 0d0
+        call solve_beam_static(model,[section],beam_timoshenko,constraints, &
+            solver,displacement,info,error,applied_loads=invalid_loads)
+        call require(index(error,'Applied structural loads') > 0 .and. &
+            .not. allocated(displacement), &
+            'invalid applied-load dimensions fail without a solution')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_beam_modes()
+        !! Check beam modal assembly, constraints, and mass-normalized modes.
+        type(mesh) :: model
+        type(beam_section) :: section
+        type(constraint_manager) :: constraints
+        type(modal_options) :: options
+        type(modal_info) :: info
+        real(real64), allocatable :: eigenvalues(:), modes(:,:)
+        character(:), allocatable :: error
+
+        call make_beam(model,section)
+        call initialize_fixed_dofs(12,[7,8,9,10,11,12],constraints,error)
+        call require(error == '', 'initialize beam modal constraints: '//error)
+        options%count = 2
+        options%basis_size = 5
+        options%shift = -1d0
+        call solve_beam_modes(model,[section],beam_timoshenko,[1d0], &
+            constraints,options,eigenvalues,modes,info,error)
+        call require(error == '', 'solve beam modes: '//error)
+        call require(size(eigenvalues) == 2 .and. size(modes,1) == 12, &
+            'beam modal result dimensions')
+        call require(all(eigenvalues > 0d0), &
+            'stable cantilever has positive eigenvalues')
+        call require(maxval(abs(modes(1:6,:))) < 1d-12, &
+            'beam modes satisfy homogeneous fixed constraints')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_shell_static()
+        !! Check static shell loading through the application workflow.
+        type(mesh) :: model
+        type(isotropic_elastic_material) :: material
+        type(constraint_manager) :: constraints
+        type(csr_gmres_solver) :: solver
+        type(iterative_solver_info) :: info
+        real(real64) :: directors(3,8), loads(48)
+        real(real64), allocatable :: displacement(:)
+        character(:), allocatable :: error
+
+        call make_flat_shell(model,directors,material)
+        call initialize_fixed_dofs(48,[25],constraints,error)
+        call require(error == '', 'initialize shell constraints: '//error)
+        loads = 0d0
+        loads(25) = 1d0
+        solver%relative_tolerance = 1d-12
+        call solve_shell_static(model,directors,[0.2d0],[material], &
+            constraints,solver,displacement,info,error,applied_loads=loads)
+        call require(error == '', 'solve static shell: '//error)
+        call require(size(displacement) == 48 .and. &
+            displacement(25) > 0d0, &
+            'shell application solves a loaded free degree of freedom')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_shell_modes()
+        !! Check shell modal assembly with a nonsingular translational subspace.
+        type(mesh) :: model
+        type(isotropic_elastic_material) :: material
+        type(constraint_manager) :: constraints
+        type(modal_options) :: options
+        type(modal_info) :: info
+        real(real64) :: directors(3,8)
+        real(real64), allocatable :: eigenvalues(:), modes(:,:)
+        character(:), allocatable :: error
+
+        call make_flat_shell(model,directors,material)
+        call initialize_fixed_dofs(48,[25,26,27,31,32,33],constraints,error)
+        call require(error == '', 'initialize shell modal constraints: '//error)
+        options%count = 2
+        options%basis_size = 5
+        options%shift = -1d0
+        call solve_shell_modes(model,directors,[0.2d0],[material],[3d0], &
+            constraints,options,eigenvalues,modes,info,error)
+        call require(error == '', 'solve shell modes: '//error)
+        call require(size(eigenvalues) == 2 .and. size(modes,1) == 48, &
+            'shell modal result dimensions')
+        call require(all(eigenvalues > 0d0), &
+            'constrained shell has positive eigenvalues')
+        call require(maxval(abs(modes(1:24,:))) < 1d-12 .and. &
+            maxval(abs(modes(28:30,:))) < 1d-12 .and. &
+            maxval(abs(modes(34:48,:))) < 1d-12, &
+            'shell modes satisfy homogeneous constraints')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine make_beam(model, section)
+        !! Create a one-element cantilever and valid Timoshenko section.
+        type(mesh), intent(out) :: model
+            !! One-element beam mesh.
+        type(beam_section), intent(out) :: section
+            !! Beam section properties.
+
+        model%coordinates = reshape([0d0,0d0,0d0,1d0,0d0,0d0],[3,2])
+        model%node_ids = [1_int64,2_int64]
+        model%cell_ids = [1_int64]
+        model%cell_types = [cell_line]
+        model%offsets = [1,3]
+        model%connectivity = [1,2]
+        section%young = 200d0
+        section%shear = 80d0
+        section%area = 1d0
+        section%iy = 1d0
+        section%iz = 1d0
+        section%torsion_constant = 1d0
+        section%shear_area_y = 1d0
+        section%shear_area_z = 1d0
+        section%orientation = [0d0,1d0,0d0]
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine make_flat_shell(model, directors, material)
+        !! Create a flat Q8 shell patch with constant directors.
+        type(mesh), intent(out) :: model
+            !! Single-element shell mesh.
+        real(real64), intent(out) :: directors(3,8)
+            !! Unit normal directors.
+        type(isotropic_elastic_material), intent(out) :: material
+            !! Isotropic shell material.
+        integer :: i
+
+        model%coordinates = reshape([-1d0,-1d0,0d0, 1d0,-1d0,0d0, &
+            1d0,1d0,0d0, -1d0,1d0,0d0, 0d0,-1d0,0d0, 1d0,0d0,0d0, &
+            0d0,1d0,0d0, -1d0,0d0,0d0],[3,8])
+        model%node_ids = [(int(i,int64),i=1,8)]
+        model%cell_ids = [1_int64]
+        model%cell_types = [cell_quadrilateral8]
+        model%offsets = [1,9]
+        model%connectivity = [(i,i=1,8)]
+        directors = spread([0d0,0d0,1d0],2,8)
+        material%young = 100d0
+        material%poisson = 0.25d0
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine initialize_fixed_dofs(n, free_dofs, constraints, error)
+        !! Fix all global DOFs except those listed as free.
+        integer, intent(in) :: n
+            !! Total DOF count.
+        integer, intent(in) :: free_dofs(:)
+            !! One-based DOFs that remain independent.
+        type(constraint_manager), intent(inout) :: constraints
+            !! Constraint manager initialized on success.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        logical, allocatable :: is_free(:)
+        integer, allocatable :: slaves(:), row_ptr(:)
+        real(real64), allocatable :: offsets(:)
+        integer :: i, count, position
+
+        allocate(is_free(n))
+        is_free = .false.
+        if (any(free_dofs < 1) .or. any(free_dofs > n)) then
+            error = 'Test free DOF is out of range'
+            return
+        end if
+        do i = 1, size(free_dofs)
+            if (is_free(free_dofs(i))) then
+                error = 'Test free DOFs must be unique'
+                return
+            end if
+            is_free(free_dofs(i)) = .true.
+        end do
+        count = n-size(free_dofs)
+        allocate(slaves(count),offsets(count),row_ptr(count+1))
+        row_ptr = 1
+        offsets = 0d0
+        position = 0
+        do i = 1, n
+            if (is_free(i)) cycle
+            position = position+1
+            slaves(position) = i
+        end do
+        call constraints%initialize_relations(n,slaves,offsets,row_ptr, &
+            [integer ::],[real(real64) ::],error)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine require(condition, message)
+        !! Stop with a diagnostic when a test assertion fails.
+        logical, intent(in) :: condition
+            !! Assertion result.
+        character(*), intent(in) :: message
+            !! Failure description.
+
+        if (.not. condition) then
+            write(*,'(a)') trim(message)
+            error stop 1
+        end if
+    end subroutine
+end program

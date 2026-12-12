@@ -35,6 +35,10 @@ add_executable(fem_electrostatic_analysis_tests
 target_link_libraries(fem_electrostatic_analysis_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_electrostatic_analysis
     COMMAND fem_electrostatic_analysis_tests)
+add_executable(fem_structural_analysis_tests
+    fem_structural_analysis_tests.f90)
+target_link_libraries(fem_structural_analysis_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_structural_analysis COMMAND fem_structural_analysis_tests)
 add_executable(fem_temperature_transfer_tests fem_temperature_transfer_tests.f90)
 target_link_libraries(fem_temperature_transfer_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_temperature_transfer COMMAND fem_temperature_transfer_tests)
@@ -95,6 +99,7 @@ set_tests_properties(fem_mesh_io fem_boundary_conditions
     fem_transient_diffusion
     fem_thermal_electrical fem_temperature_transfer
     fem_electrostatic_analysis
+    fem_structural_analysis
     fem_elasticity
     fem_thermoelasticity fem_beam fem_shell_mass fem_shell fem_finite_strain fem_mixed_hyperelastic PROPERTIES
     ENVIRONMENT_MODIFICATION
@@ -108,6 +113,7 @@ if(TARGET arpack)
         fem_transient_diffusion
         fem_thermal_electrical fem_temperature_transfer
         fem_electrostatic_analysis
+        fem_structural_analysis
         fem_elasticity
         fem_thermoelasticity fem_beam fem_shell_mass fem_shell fem_finite_strain fem_mixed_hyperelastic
         APPEND PROPERTY

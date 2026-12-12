@@ -20,13 +20,47 @@ $$-\nabla\cdot(\epsilon\nabla\phi)=\rho_f,$$
 
 then returns nodal potential and electric-field and electric-displacement
 samples at volume quadrature points. The dielectric permittivity is absolute
-permittivity is absolute permittivity in F/m. Free-charge data is in C/m^3;
-planar results are per unit depth. The generic Neumann data represents outward electric
-displacement flux. Electrostatics is distinct from conductivity-based
-electrical conduction and does not compute Joule heating.
+permittivity in F/m. Free-charge data is in C/m^3; planar results are per unit
+depth. The generic Neumann data represents outward electric-displacement flux.
+Electrostatics is distinct from conductivity-based electrical conduction and
+does not compute Joule heating.
 
 The workflow supports planar XY and spatial XYZ meshes accepted by the
 diffusion assembly routines. The caller configures the mesh, material data,
 constraints, and solver. Field samples are returned as arrays with their cell
 IDs, positions, and quadrature weights; no element-to-node averaging is
 performed.
+
+## Small-strain structural analysis
+
+`solve_beam_static` and `solve_shell_static` assemble small-strain stiffness
+and thermal loads, add optional global nodal loads, enforce affine constraints,
+and solve the reduced system. Beam models use the selected Timoshenko or
+Euler--Bernoulli formulation. Shell models use the supported Q8 director
+shell and isotropic materials.
+
+`solve_beam_modes` and `solve_shell_modes` assemble stiffness and consistent
+mass matrices and call the kernel modal solver. They return eigenvalues and
+mass-normalized mode vectors; for positive eigenvalues the natural frequency
+is `sqrt(eigenvalue)/(2*pi)`. These are unstressed small-strain modes: the
+current beam and shell formulations do not include geometric prestress.
+Consistent shell mass has massless drilling rotations, so modal constraints
+or basis-size controls may need to account for a singular mass matrix.
+
+For example, after configuring the mesh, section, constraints, and linear
+solver, a beam static solve can be written as:
+
+```fortran
+call solve_beam_static(beam, [section], beam_timoshenko, constraints, &
+    linear_solver, displacement, linear_info, error, applied_loads=load)
+if (len(error) /= 0) error stop error
+```
+
+The corresponding beam modal workflow takes density and modal options and
+returns eigenvalues and full mode vectors:
+
+```fortran
+call solve_beam_modes(beam, [section], beam_timoshenko, [density], &
+    constraints, options, eigenvalues, modes, info, error)
+if (len(error) /= 0) error stop error
+```
