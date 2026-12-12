@@ -37,11 +37,15 @@ module fem_beam
             !! Effective local-z shear area, required for Timoshenko beams.
         real(real64) :: orientation(3) = 0d0
             !! Global reference vector whose transverse projection defines y.
+        real(real64) :: expansion = 0d0
+            !! Isotropic thermal expansion coefficient.
+        real(real64) :: reference_temperature = 0d0
+            !! Stress-free reference temperature.
     end type
 contains
 ! ------------------------------------------------------------------------------
     subroutine assemble_beam_3d(model, sections, formulation, matrix, rhs, &
-        error, thermal_resultants)
+        error, thermal_resultants, temperature_nodes, temperature_gradients)
         !! Assemble straight two-node beam stiffness and thermal loads.
         type(mesh), intent(in) :: model
             !! Spatial mesh of two-node lines and optional point cells.
@@ -58,9 +62,14 @@ contains
         real(real64), optional, intent(in) :: thermal_resultants(:,:)
             !! Local [axial force, torque, y moment, z moment], constant
             !! per line: shape (4,1) or (4,number of mesh cells).
+        real(real64), optional, intent(in) :: temperature_nodes(:)
+            !! Nodal beam-axis temperatures.
+        real(real64), optional, intent(in) :: temperature_gradients(:,:)
+            !! Cartesian nodal temperature gradients, shape (3, node count).
 
         call assemble_beam_system(model,sections,formulation,matrix,rhs, &
-            error,thermal_resultants)
+            error,thermal_resultants,temperature_nodes=temperature_nodes, &
+            temperature_gradients=temperature_gradients)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_beam_mass_3d(model, sections, formulation, density, &
@@ -85,7 +94,7 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_beam_system(model, sections, formulation, matrix, rhs, &
-        error, thermal_resultants, density)
+        error, thermal_resultants, density, temperature_nodes, temperature_gradients)
         !! Assemble stiffness or consistent mass through common beam geometry.
         type(mesh), intent(in) :: model
             !! Spatial mesh of two-node lines and optional point cells.
@@ -103,6 +112,10 @@ contains
             !! Constant local thermal resultants, uniform or per cell.
         real(real64), optional, intent(in) :: density(:)
             !! If present, assemble mass using this uniform or per-cell density.
+        real(real64), optional, intent(in) :: temperature_nodes(:)
+            !! Nodal beam-axis temperatures.
+        real(real64), optional, intent(in) :: temperature_gradients(:,:)
+            !! Cartesian nodal temperature gradients.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         integer, allocatable :: dofs(:)
@@ -144,6 +157,35 @@ contains
                     error = 'Beam density must contain one entry or one per mesh cell'
                     return
                 end if
+            end if
+        end if
+        if (present(temperature_nodes)) then
+            if (present(thermal_resultants)) then
+                error = 'Specify beam temperatures or thermal resultants, not both'
+                return
+            end if
+            if (size(temperature_nodes) /= size(model%node_ids)) then
+                error = 'Beam nodal temperature dimensions differ'
+                return
+            end if
+            if (.not. all(ieee_is_finite(temperature_nodes))) then
+                error = 'Beam nodal temperatures must be finite'
+                return
+            end if
+        end if
+        if (present(temperature_gradients)) then
+            if (.not. present(temperature_nodes)) then
+                error = 'Beam temperature gradients require nodal temperatures'
+                return
+            end if
+            if (size(temperature_gradients,1) /= 3 .or. &
+                size(temperature_gradients,2) /= size(model%node_ids)) then
+                error = 'Beam temperature gradients must have shape (3, node count)'
+                return
+            end if
+            if (.not. all(ieee_is_finite(temperature_gradients))) then
+                error = 'Beam temperature gradients must be finite'
+                return
             end if
         end if
         allocate(used(size(model%node_ids)),stat=stat,errmsg=message)
@@ -260,6 +302,22 @@ contains
                 local_rhs = 0d0
                 local_rhs([1,4,5,6]) = -thermal
                 local_rhs([7,10,11,12]) = thermal
+                if (present(temperature_nodes)) then
+                    if (.not. all(ieee_is_finite([section%expansion, &
+                        section%reference_temperature]))) then
+                        error = 'Beam thermal material properties must be finite'
+                        return
+                    end if
+                    if (present(temperature_gradients)) then
+                        call beam_temperature_load(section,length,factor_y,factor_z, &
+                            rotation,temperature_nodes(nodes), &
+                            temperature_gradients(:,nodes),local_rhs)
+                    else
+                        call beam_temperature_load(section,length,factor_y,factor_z, &
+                            rotation,temperature_nodes(nodes), &
+                            spread([0d0,0d0,0d0],2,2),local_rhs)
+                    end if
+                end if
                 transform = 0d0
                 do i = 0, 3
                     transform(3*i+1:3*i+3,3*i+1:3*i+3) = rotation
@@ -279,6 +337,54 @@ contains
             end associate
         end do
         call assembler%finalize(matrix,rhs,error)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine beam_temperature_load(section, length, factor_y, factor_z, &
+        rotation, temperature, gradient, load)
+        !! Integrate thermal axial and bending strains along a straight beam.
+        type(beam_section), intent(in) :: section
+            !! Section and thermal material properties.
+        real(real64), intent(in) :: length
+            !! Beam length.
+        real(real64), intent(in) :: factor_y
+            !! Timoshenko factor for local-y displacement.
+        real(real64), intent(in) :: factor_z
+            !! Timoshenko factor for local-z displacement.
+        real(real64), intent(in) :: rotation(3,3)
+            !! Global-to-local rotation.
+        real(real64), intent(in) :: temperature(2)
+            !! Beam-axis nodal temperatures.
+        real(real64), intent(in) :: gradient(3,2)
+            !! Cartesian nodal temperature gradients.
+        real(real64), intent(out) :: load(12)
+            !! Local equivalent nodal forces and moments.
+        real(real64) :: points(2), n(2), local_gradient(3), axial, my, mz, q
+        real(real64) :: curvature(4)
+        integer :: i
+
+        points = [0.5d0-0.5d0/sqrt(3d0),0.5d0+0.5d0/sqrt(3d0)]
+        load = 0d0
+        do i = 1, 2
+            q = points(i)
+            n = [1d0-q,q]
+            local_gradient = matmul(rotation,matmul(gradient,n))
+            axial = section%young*section%area*section%expansion* &
+                (dot_product(n,temperature)-section%reference_temperature)
+            my = section%young*section%iy*section%expansion*local_gradient(3)
+            mz = -section%young*section%iz*section%expansion*local_gradient(2)
+            load([1,7]) = load([1,7])+0.5d0*axial*[-1d0,1d0]
+            curvature = [6d0*factor_y*(2d0*q-1d0)/length, &
+                factor_y*(-4d0+6d0*q)-(1d0-factor_y), &
+                -6d0*factor_y*(2d0*q-1d0)/length, &
+                factor_y*(-2d0+6d0*q)+(1d0-factor_y)]
+            load([2,6,8,12]) = load([2,6,8,12])+0.5d0*mz*curvature
+            curvature = [6d0*factor_z*(2d0*q-1d0)/length, &
+                factor_z*(-4d0+6d0*q)-(1d0-factor_z), &
+                -6d0*factor_z*(2d0*q-1d0)/length, &
+                factor_z*(-2d0+6d0*q)+(1d0-factor_z)]
+            load([3,5,9,11]) = load([3,5,9,11])+ &
+                0.5d0*my*curvature*[-1d0,1d0,-1d0,1d0]
+        end do
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine element_mass(section, length, factor_y, factor_z, density, &

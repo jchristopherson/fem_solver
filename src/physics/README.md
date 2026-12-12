@@ -42,8 +42,9 @@ Optional `temperature_nodes` supplies mid-surface nodal temperatures;
 `z` and requires `temperature_nodes`. Temperature varies through thickness
 as `T_i + z*gradient_i` and in-plane using Q8 shape functions. The material's
 `reference_temperature` and isotropic `expansion` define thermal strain.
-Without temperatures the thermal load is zero. Transfer from a thermal mesh
-and extraction of through-thickness gradients are the caller's responsibility.
+Without temperatures the thermal load is zero. The thermal-transfer routine
+below supplies nodal temperatures and Cartesian gradients; project each
+gradient onto its unit director to obtain the shell thickness gradient.
 The returned RHS contains only thermal loads; add applied nodal forces and
 moments before applying constraints and solving.
 
@@ -99,20 +100,68 @@ the shear areas. The section is prismatic, isotropic, and uncoupled in its
 principal axes; shear-center offsets, warping and coupled section behavior
 are not modeled.
 
-Optional `thermal_resultants` has shape `(4,1)` or `(4,number of mesh cells)`
+For direct thermal-field loading, set `beam_section%expansion` and
+`beam_section%reference_temperature`, and pass `temperature_nodes` and,
+optionally, `temperature_gradients` to `assemble_beam_3d`. The gradients have
+shape `(3,number of nodes)` in global Cartesian coordinates. Temperatures and
+gradients vary linearly along each beam; the temperature across a section is
+the axis temperature plus the two local transverse gradient components times
+the local y and z coordinates. The section axes are assumed centroidal and
+principal. Missing gradients mean a uniform section temperature. The two
+transverse gradients produce thermal bending moments, with axial force
+`E*A*expansion*(T-Tref)` and local thermal moments
+`My=E*Iy*expansion*dT/dz`, `Mz=-E*Iz*expansion*dT/dy`.
+
+Alternatively, `thermal_resultants` has shape `(4,1)` or `(4,number of mesh cells)`
 and contains local `[N, Mx, My, Mz]` thermal generalized stress resultants,
 constant within each line. These give equivalent nodal loads `-resultant` at
 the first node and `+resultant` at the second, on local axial translation and
 the three local rotation DOFs. For a uniform temperature change,
 `N=young*area*expansion*(T-Tref)` and moments are zero. Nonuniform
-cross-section temperatures can produce moments; callers must compute those
-resultants consistently with their material, reference temperature, section
-orientation and thermal field. Temperature transfer between different meshes
-is not provided. For thermal variation along a beam, use per-cell resultants
-and refine the beam discretization. Applied nodal forces and moments are
+cross-section temperatures can produce moments; callers using resultants must
+compute them consistently with their material, reference temperature, section
+orientation and thermal field. Resultants and nodal temperatures are mutually
+exclusive. Applied nodal forces and moments are
 added to the returned RHS; constraints and linear solve use the kernel
 interfaces. The [beam example](../../examples/beam_cantilever.f90)
 demonstrates a point-loaded and thermally expanding cantilever.
+
+## Thermal field transfer to structures
+
+`transfer_temperature_field(source, source_temperature, target, temperature,
+gradient, error)` transfers a scalar thermal solution to structural mesh nodes.
+The source is a planar XY or spatial thermal mesh, and the target may be a
+beam, shell, planar or solid mesh. `source_temperature` is in source node order;
+`temperature` is in target node order and `gradient` has shape `(3,nnode)`.
+Use an output column from `solve_transient_thermal` for a transient snapshot.
+Transfer is one-way: reassemble structural thermal loads when the temperature
+changes.
+
+Matching node IDs with matching coordinates use the source nodal value.
+Otherwise the routine locates the target point in a source cell and evaluates
+the finite-element temperature and its physical gradient. It supports the
+thermal solver's triangle, quadrilateral, tetrahedron and hexahedron cells,
+including their supported quadratic variants. Boundary cells of lower dimension
+are ignored. Shared-cell gradients are arithmetically averaged; at a matching
+node the average is over incident cells. Gradients may be discontinuous across
+material interfaces, so this recovery smooths such jumps. Different
+interpolated temperatures at overlapping source cells are rejected.
+
+Targets must lie in the thermal domain; there is no extrapolation. Inverse
+mapping is iterative and may fail on severely distorted cells. Planar source
+meshes must have constant Z, targets must lie in that plane, and returned Z
+gradients are zero: a planar thermal solution cannot supply through-thickness
+or out-of-plane temperature variation. Supply volumetric thermal data when
+those gradients matter. This is nodal interpolation, not a conservative
+projection; check mesh convergence for nonmatching meshes. The current search
+examines source cells for each target node.
+
+For solids, pass `temperature` as `temperature_nodes` to the elasticity
+assembly or finite-strain problem. For beams, pass `temperature` and `gradient`
+to `assemble_beam_3d`. For shells, pass `temperature` as `temperature_nodes`
+and set `temperature_gradient_nodes(i) = dot_product(gradient(:,i),
+directors(:,i))` before `assemble_shell_3d`. Use consistent length and
+temperature units, including each material's reference temperature.
 
 ### Small-strain beam dynamics
 

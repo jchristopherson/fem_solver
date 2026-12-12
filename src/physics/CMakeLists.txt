@@ -1,5 +1,6 @@
 set(FEM_PHYSICS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/heat_transfer/fem_thermal.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/heat_transfer/fem_temperature_transfer.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/electrical/fem_electrical.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion_nonlinear.f90
