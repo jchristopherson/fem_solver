@@ -9,12 +9,12 @@ set(CMAKE_Fortran_STANDARD_REQUIRED TRUE)
 
 # Find LINALG and autodiff, or build compatible versions.
 include(FetchContent)
-find_package(linalg 4.0.2 CONFIG QUIET)
+find_package(linalg 4.0.3 CONFIG QUIET)
 if(NOT linalg_FOUND)
   FetchContent_Declare(
     linalg
     GIT_REPOSITORY "https://github.com/jchristopherson/linalg.git"
-    GIT_TAG master
+    GIT_TAG v4.0.3
   )
   FetchContent_MakeAvailable(linalg)
   if(NOT TARGET linalg::linalg)

@@ -65,6 +65,10 @@ add_executable(fem_linear_solvers_tests fem_linear_solvers_tests.f90)
 target_link_libraries(fem_linear_solvers_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_linear_solvers COMMAND fem_linear_solvers_tests)
 
+add_executable(fem_modal_tests fem_modal_tests.f90)
+target_link_libraries(fem_modal_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_modal COMMAND fem_modal_tests)
+
 add_executable(fem_constraints_tests fem_constraints_tests.f90)
 target_link_libraries(fem_constraints_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_constraints COMMAND fem_constraints_tests)
@@ -80,7 +84,7 @@ target_link_libraries(fem_ggl_dynamics_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_ggl_dynamics COMMAND fem_ggl_dynamics_tests)
 
 set_tests_properties(fem_mesh_io fem_boundary_conditions
-    fem_elements_quadrature fem_assembly fem_linear_solvers fem_constraints
+    fem_elements_quadrature fem_assembly fem_linear_solvers fem_modal fem_constraints
     fem_nonlinear_solvers fem_generalized_alpha fem_ggl_dynamics
     fem_mapping fem_diffusion
     fem_transient_diffusion
@@ -92,7 +96,7 @@ set_tests_properties(fem_mesh_io fem_boundary_conditions
 )
 if(TARGET arpack)
     set_property(TEST fem_mesh_io fem_boundary_conditions
-        fem_elements_quadrature fem_assembly fem_linear_solvers fem_constraints
+        fem_elements_quadrature fem_assembly fem_linear_solvers fem_modal fem_constraints
         fem_nonlinear_solvers fem_generalized_alpha fem_ggl_dynamics
         fem_mapping fem_diffusion
         fem_transient_diffusion

@@ -89,6 +89,44 @@ record the frequency associated with a vector named `mode_001`. The caller
 supplies mode shapes, frequencies and normalization; the writer does not
 perform modal analysis.
 
+## Structural modes
+
+`solve_modes` computes the eigenpairs nearest a real shift from assembled
+symmetric stiffness and mass matrices. It applies the constraint transform
+to both matrices, expands modes with homogeneous constraints, and mass
+normalizes them. Negative eigenvalues are retained; only positive eigenvalues
+have real natural frequencies `sqrt(lambda)/(2*pi)`.
+
+```fortran
+use iso_fortran_env, only : real64
+use fem_kernel, only : modal_options, modal_info, solve_modes
+type(modal_options) :: options
+type(modal_info) :: info
+real(real64), allocatable :: eigenvalues(:), modes(:,:)
+character(:), allocatable :: error
+
+! Assemble stiffness and mass and initialize constraints before this call.
+options%count = 3
+options%shift = -1.0d0
+call solve_modes(stiffness, mass, constraints, options, eigenvalues, modes, info, error)
+if (len(error) /= 0) error stop error
+```
+
+The shift must make `K - shift*M` nonsingular. A negative shift can avoid
+rigid-body zero modes when the stiffness is positive semidefinite. The caller
+is responsible for symmetric stiffness and positive semidefinite mass, and
+for selecting an equilibrium state before assembling a finite-strain solid
+tangent. Beam and shell stiffnesses are currently small-strain and do not
+include geometric prestress; thermal loads alone do not add prestress to
+those stiffnesses. Consistent shell mass retains massless drilling rotations.
+For singular mass, `options%basis_size` may need to be smaller than its default
+and no larger than the effective mass rank. Shifted ILUT/GMRES and ARPACK
+failures are reported through `error` and `info`; no drilling mass is added.
+Eigenpair residuals are checked against the Frobenius-norm backward error
+using `options%residual_tolerance`.
+The [modal elasticity example](../../examples/modal_elasticity.f90) exports
+three mode vectors and their frequencies to a single VTU file.
+
 For transient output, write one VTU per output time and call
 `write_pvd_collection(filename, times, files, error)`. `times` must be finite,
 nonempty and strictly increasing. Each corresponding filename is interpreted

@@ -23,6 +23,8 @@ add_executable(transient_diffusion transient_diffusion.f90)
 target_link_libraries(transient_diffusion PRIVATE ${PROJECT_NAME})
 add_executable(transient_elasticity transient_elasticity.f90)
 target_link_libraries(transient_elasticity PRIVATE ${PROJECT_NAME})
+add_executable(modal_elasticity modal_elasticity.f90)
+target_link_libraries(modal_elasticity PRIVATE ${PROJECT_NAME})
 add_executable(joule_heating joule_heating.f90)
 target_link_libraries(joule_heating PRIVATE ${PROJECT_NAME})
 add_executable(steady_thermal steady_thermal.f90)
@@ -39,7 +41,7 @@ set_target_properties(steady_diffusion piecewise_diffusion
     neumann_tensor_diffusion tetrahedral_diffusion
     quadratic_hexahedral_diffusion nonlinear_diffusion
     planar_elasticity solid_thermal_expansion finite_strain_elasticity
-    mixed_hyperelastic transient_diffusion transient_elasticity joule_heating
+    mixed_hyperelastic transient_diffusion transient_elasticity modal_elasticity joule_heating
     steady_thermal beam_cantilever beam_dynamics shell_dynamics PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
 )
@@ -67,6 +69,7 @@ if(BUILD_TESTING)
     add_test(NAME fem_mixed_hyperelastic_example COMMAND mixed_hyperelastic)
     add_test(NAME fem_transient_diffusion_example COMMAND transient_diffusion)
     add_test(NAME fem_transient_elasticity_example COMMAND transient_elasticity)
+    add_test(NAME fem_modal_elasticity_example COMMAND modal_elasticity)
     add_test(NAME fem_joule_heating_example
         COMMAND joule_heating joule_heating_example.vtu)
     add_test(NAME fem_steady_thermal_example
@@ -81,6 +84,7 @@ if(BUILD_TESTING)
         fem_planar_elasticity_example fem_solid_thermal_expansion_example
         fem_finite_strain_elasticity_example fem_mixed_hyperelastic_example
         fem_transient_diffusion_example fem_transient_elasticity_example
+        fem_modal_elasticity_example
         fem_joule_heating_example
         fem_steady_thermal_example
         fem_beam_cantilever_example
@@ -108,6 +112,7 @@ if(BUILD_TESTING)
             fem_planar_elasticity_example fem_solid_thermal_expansion_example
             fem_finite_strain_elasticity_example fem_mixed_hyperelastic_example
             fem_transient_diffusion_example fem_transient_elasticity_example
+            fem_modal_elasticity_example
             fem_joule_heating_example
             fem_steady_thermal_example
             fem_beam_cantilever_example
@@ -121,6 +126,14 @@ if(BUILD_TESTING)
 endif()
 
 if (${BUILD_SHARED_LIBS} AND WIN32)
+    add_custom_command(
+        TARGET modal_elasticity
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+        $<TARGET_RUNTIME_DLLS:modal_elasticity>
+        $<TARGET_FILE_DIR:modal_elasticity>
+        COMMAND_EXPAND_LISTS
+    )
     add_custom_command(
         TARGET transient_elasticity
         POST_BUILD
