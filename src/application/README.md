@@ -31,6 +31,30 @@ constraints, and solver. Field samples are returned as arrays with their cell
 IDs, positions, and quadrature weights; no element-to-node averaging is
 performed.
 
+## Steady thermal analysis
+
+`solve_steady_thermal` assembles and solves the thermal problem, then reports
+physical heat-flux samples and weak-form conservation quantities through
+`diffusion_report`. It supports scalar, planar-tensor, and spatial-tensor
+conductivity, volumetric sources, Neumann fluxes, and Robin heat-transfer
+conditions. Use the optional `constraints` argument for prescribed
+temperatures. Without constraints, nonempty Robin data is solved as a regular
+unconstrained system. With no Robin data, the workflow uses the pure-Neumann
+solver, which checks load compatibility and defaults to a zero-volume-mean
+temperature gauge; `gauge_node_ids` and `gauge_values` can select an alternate
+gauge.
+
+With SI units, use kelvin for temperature, W/(m K) for conductivity, W/m^3
+for volumetric sources, and W/m^2 for reported heat flux. Neumann input uses
+the weak-form natural term \(n\cdot K\nabla T\); `diffusion_report%fluxes`
+returns physical heat flux \(-K\nabla T\).
+
+The pure-Neumann path is useful for insulated steady systems whose total
+source and boundary flux are compatible. Temperature is only determined up
+to a constant in that case, so choose a gauge appropriate to the physical
+problem. The thermal workflow is independent of electrical conduction and
+Joule-heating transfer.
+
 ## Small-strain structural analysis
 
 `solve_beam_static` and `solve_shell_static` assemble small-strain stiffness

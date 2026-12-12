@@ -134,6 +134,14 @@ endif()
 
 if (${BUILD_SHARED_LIBS} AND WIN32)
     add_custom_command(
+        TARGET quadratic_hexahedral_diffusion
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+        $<TARGET_RUNTIME_DLLS:quadratic_hexahedral_diffusion>
+        $<TARGET_FILE_DIR:quadratic_hexahedral_diffusion>
+        COMMAND_EXPAND_LISTS
+    )
+    add_custom_command(
         TARGET modal_elasticity
         POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy
