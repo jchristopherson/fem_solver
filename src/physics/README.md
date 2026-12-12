@@ -1,5 +1,76 @@
 # Physics
 
+## Curved small-strain shells
+
+`assemble_shell_3d` assembles unconstrained linear elastic stiffness and
+thermal loads for curved eight-node quadrilaterals. The mesh contains only Q8
+shell cells and every node must belong to one. DOFs are global
+`ux, uy, uz, rx, ry, rz`, as for beams. Supply positive thickness and
+`isotropic_elastic_material` values once or per mesh cell. Only isotropic
+linear elasticity, small strains and small rotations are supported; finite
+strain, finite rotations, nonlinear materials and stress recovery are not.
+Q8 connectivity is the four corners in reference order `(-1,-1)`,
+`(1,-1)`, `(1,1)`, `(-1,1)`, followed by the four midside nodes on edges
+1-2, 2-3, 3-4 and 4-1.
+
+The caller supplies one unit director per mesh node. With Q8 shape functions
+`N_i`, the reference placement is `sum(N_i*(x_i + z*d_i))`, and displacement
+is `sum(N_i*(u_i + z*(theta_i cross d_i)))`, where `z` ranges from minus to
+plus half the element thickness. Directors are interpolated without
+renormalization. Choose consistent through-thickness directions appropriate
+to the shell: their interpolation also defines the local material normal.
+The node order and directors must give a positive volume Jacobian. Stiffness
+checks the 3-by-3 surface and 3-point thickness integration locations and
+the strain interpolation points; mass checks a 5-by-5 surface and 3-point
+thickness rule. Neither checks between those points. Callers must ensure
+the entire volume is valid and orientations are consistent across cells.
+There is one director per node, so sharp folds requiring discontinuous
+directors need separate nodes and appropriate coupling constraints.
+
+The formulation uses mixed in-layer and transverse-shear strain
+interpolation following the MITC8 approach of Bathe and Dvorkin
+([1986](https://doi.org/10.1002/nme.1620220312)), with a shear correction
+factor of 5/6. A numerical drilling stabilization penalizes the difference
+between interpolated normal rotation and half the normal surface curl of displacement,
+with coefficient `0.01*G*thickness`. It preserves rigid rotations but is
+not a physical drilling stiffness: do not rely on it for applied drilling
+moments or physical drilling response. Mesh distortion and curvature affect
+accuracy; check convergence for the problem at hand.
+
+Optional `temperature_nodes` supplies mid-surface nodal temperatures;
+`temperature_gradient_nodes` supplies their derivatives with respect to
+`z` and requires `temperature_nodes`. Temperature varies through thickness
+as `T_i + z*gradient_i` and in-plane using Q8 shape functions. The material's
+`reference_temperature` and isotropic `expansion` define thermal strain.
+Without temperatures the thermal load is zero. Transfer from a thermal mesh
+and extraction of through-thickness gradients are the caller's responsibility.
+The returned RHS contains only thermal loads; add applied nodal forces and
+moments before applying constraints and solving.
+
+### Shell dynamics
+
+`assemble_shell_mass_3d` assembles physical consistent reference inertia
+for the same geometry. Supply positive volume density once or per cell.
+Its velocity field is `sum(N_i*(v_i + z*(omega_i cross d_i)))`.
+
+The physical mass has zero inertia for rotations parallel to each nodal
+director and is therefore singular. Do not add arbitrary drilling inertia.
+Set `structural_dynamic_problem%stiffness` and `%load` from
+`assemble_shell_3d` and use the mass with the generalized-alpha or BDF
+integrator and fixed affine constraints. Initial displacement and velocity
+must satisfy constraints and the massless drilling equilibrium; generalized
+alpha also requires an equilibrium-consistent acceleration. An optional
+`structural_dynamic_load` callback supplies additional time-varying nodal
+forces, including externally reassembled thermal loads. The existing
+`beam_dynamic_problem` and `beam_dynamic_load` names remain available.
+The [shell dynamics example](../../examples/shell_dynamics.f90) integrates a
+one-degree-of-freedom constrained curved radial mode and checks it against
+the corresponding discrete oscillator, not an unconstrained shell frequency.
+Tests include rigid motions, flat membrane, shear and bending patches, thermal
+expansion and bending, cylindrical membrane convergence, a curved cantilever,
+and constrained transient responses. These tests do not establish accuracy for
+arbitrary geometries, boundary conditions or thickness ratios.
+
 ## Spatial small-strain beams
 
 `assemble_beam_3d` assembles an unconstrained static stiffness matrix for

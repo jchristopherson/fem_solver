@@ -31,6 +31,8 @@ add_executable(beam_cantilever beam_cantilever.f90)
 target_link_libraries(beam_cantilever PRIVATE ${PROJECT_NAME})
 add_executable(beam_dynamics beam_dynamics.f90)
 target_link_libraries(beam_dynamics PRIVATE ${PROJECT_NAME})
+add_executable(shell_dynamics shell_dynamics.f90)
+target_link_libraries(shell_dynamics PRIVATE ${PROJECT_NAME})
 
 # Keep executables with their runtime DLLs, away from older build-tree copies.
 set_target_properties(steady_diffusion piecewise_diffusion
@@ -40,6 +42,9 @@ set_target_properties(steady_diffusion piecewise_diffusion
     mixed_hyperelastic transient_diffusion transient_elasticity joule_heating
     steady_thermal beam_cantilever beam_dynamics PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
+)
+set_target_properties(shell_dynamics PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin/shell_dynamics"
 )
 
 if(BUILD_TESTING)
@@ -71,6 +76,7 @@ if(BUILD_TESTING)
         COMMAND steady_thermal steady_thermal_example.vtu)
     add_test(NAME fem_beam_cantilever_example COMMAND beam_cantilever)
     add_test(NAME fem_beam_dynamics_example COMMAND beam_dynamics)
+    add_test(NAME fem_shell_dynamics_example COMMAND shell_dynamics)
     set_tests_properties(fem_steady_diffusion_example
         fem_piecewise_diffusion_example fem_neumann_tensor_diffusion_example
         fem_tetrahedral_diffusion_example
@@ -82,6 +88,7 @@ if(BUILD_TESTING)
         fem_steady_thermal_example
         fem_beam_cantilever_example
         fem_beam_dynamics_example
+        fem_shell_dynamics_example
         PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
         ENVIRONMENT_MODIFICATION
@@ -108,6 +115,7 @@ if(BUILD_TESTING)
             fem_steady_thermal_example
             fem_beam_cantilever_example
             fem_beam_dynamics_example
+            fem_shell_dynamics_example
             APPEND PROPERTY
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:arpack>"
@@ -162,6 +170,14 @@ if (${BUILD_SHARED_LIBS} AND WIN32)
         COMMAND ${CMAKE_COMMAND} -E copy
         $<TARGET_RUNTIME_DLLS:beam_dynamics>
         $<TARGET_FILE_DIR:beam_dynamics>
+        COMMAND_EXPAND_LISTS
+    )
+    add_custom_command(
+        TARGET shell_dynamics
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+        $<TARGET_RUNTIME_DLLS:shell_dynamics>
+        $<TARGET_FILE_DIR:shell_dynamics>
         COMMAND_EXPAND_LISTS
     )
 endif()

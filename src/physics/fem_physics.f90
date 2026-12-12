@@ -9,6 +9,8 @@ module fem_physics
     use fem_elasticity
     use fem_beam
     use fem_beam_dynamic
+    use fem_shell_mass
+    use fem_shell
     use fem_elasticity_mass
     use fem_elasticity_3d
     use fem_finite_strain_problem
