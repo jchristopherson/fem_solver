@@ -19,15 +19,15 @@ add_executable(finite_strain_elasticity finite_strain_elasticity.f90)
 target_link_libraries(finite_strain_elasticity PRIVATE ${PROJECT_NAME})
 add_executable(transient_diffusion transient_diffusion.f90)
 target_link_libraries(transient_diffusion PRIVATE ${PROJECT_NAME})
-set_target_properties(transient_diffusion PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/transient_bin"
-)
+add_executable(transient_elasticity transient_elasticity.f90)
+target_link_libraries(transient_elasticity PRIVATE ${PROJECT_NAME})
 
 # Keep executables with their runtime DLLs, away from older build-tree copies.
 set_target_properties(steady_diffusion piecewise_diffusion
     neumann_tensor_diffusion tetrahedral_diffusion
     quadratic_hexahedral_diffusion nonlinear_diffusion
-    planar_elasticity solid_thermal_expansion finite_strain_elasticity PROPERTIES
+    planar_elasticity solid_thermal_expansion finite_strain_elasticity
+    transient_diffusion transient_elasticity PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
 )
 
@@ -52,13 +52,14 @@ if(BUILD_TESTING)
     add_test(NAME fem_finite_strain_elasticity_example
         COMMAND finite_strain_elasticity)
     add_test(NAME fem_transient_diffusion_example COMMAND transient_diffusion)
+    add_test(NAME fem_transient_elasticity_example COMMAND transient_elasticity)
     set_tests_properties(fem_steady_diffusion_example
         fem_piecewise_diffusion_example fem_neumann_tensor_diffusion_example
         fem_tetrahedral_diffusion_example
         fem_quadratic_hexahedral_diffusion_example fem_nonlinear_diffusion_example
         fem_planar_elasticity_example fem_solid_thermal_expansion_example
         fem_finite_strain_elasticity_example
-        fem_transient_diffusion_example
+        fem_transient_diffusion_example fem_transient_elasticity_example
         PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
         ENVIRONMENT_MODIFICATION
@@ -70,6 +71,9 @@ if(BUILD_TESTING)
     set_tests_properties(fem_transient_diffusion_example PROPERTIES
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:transient_diffusion>"
     )
+    set_tests_properties(fem_transient_elasticity_example PROPERTIES
+        WORKING_DIRECTORY "$<TARGET_FILE_DIR:transient_elasticity>"
+    )
     if(TARGET arpack)
         set_property(TEST fem_steady_diffusion_example
             fem_piecewise_diffusion_example fem_neumann_tensor_diffusion_example
@@ -77,7 +81,7 @@ if(BUILD_TESTING)
             fem_quadratic_hexahedral_diffusion_example fem_nonlinear_diffusion_example
             fem_planar_elasticity_example fem_solid_thermal_expansion_example
             fem_finite_strain_elasticity_example
-            fem_transient_diffusion_example
+            fem_transient_diffusion_example fem_transient_elasticity_example
             APPEND PROPERTY
             ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:arpack>"
@@ -86,6 +90,14 @@ if(BUILD_TESTING)
 endif()
 
 if (${BUILD_SHARED_LIBS} AND WIN32)
+    add_custom_command(
+        TARGET transient_elasticity
+        POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy
+        $<TARGET_RUNTIME_DLLS:transient_elasticity>
+        $<TARGET_FILE_DIR:transient_elasticity>
+        COMMAND_EXPAND_LISTS
+    )
     add_custom_command(
         TARGET steady_diffusion
         POST_BUILD

@@ -35,16 +35,22 @@ program fem_finite_strain_tests
     !! Verify objective response, consistent tangents and thermal expansion.
     use iso_fortran_env, only : real64, int64
     use linalg_sparse, only : csr_matrix, csr_to_dense
+    use diffeq, only : bdf
     use fem_kernel, only : mesh, reference_element, create_element, &
         cell_quadrilateral, cell_hexahedron, cell_line, cell_quadrilateral8, &
         cell_hexahedron20, cell_triangle6, cell_tetrahedron10, &
         constraint_manager, csr_gmres_solver, &
         newton_solver, nonlinear_solver_info, nonlinear_retry, &
-        nonlinear_error, constant_boundary_value, nonlinear_ok
+        nonlinear_error, constant_boundary_value, nonlinear_ok, &
+        generalized_alpha_step, adaptive_generalized_alpha_step, &
+        generalized_alpha_options, generalized_alpha_info, &
+        integrate_generalized_alpha, integrate_bdf_dynamics
     use fem_physics, only : isotropic_elastic_material, &
         anisotropic_elastic_material, plane_stress, plane_strain, &
         assemble_finite_strain_2d, assemble_finite_strain_3d, &
-        assemble_elasticity_2d, assemble_elasticity_3d, finite_strain_problem
+        assemble_elasticity_2d, assemble_elasticity_3d, finite_strain_problem, &
+        assemble_elasticity_mass, constant_diffusion_data, &
+        elasticity_dynamic_problem
     use fem_finite_strain_material, only : finite_plane_stress_response
     use finite_test_temperature, only : failing_temperature
     implicit none
@@ -60,6 +66,8 @@ program fem_finite_strain_tests
     call test_quadratic(cell_triangle6)
     call test_quadratic(cell_tetrahedron10)
     call test_local_singular()
+    call test_dynamics(2)
+    call test_dynamics(3)
 contains
 ! ------------------------------------------------------------------------------
     subroutine test_planar(formulation)
@@ -134,6 +142,122 @@ contains
             [0d0,0d0],'u',0d0,matrix,residual,error,retry=retry)
         call require(len(error) > 0 .and. retry .and. &
             .not. allocated(residual), 'reject inverted planar trial')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_dynamics(dimension)
+        !! Check 2D/3D elastic dynamics in both kinematic formulations.
+        integer, intent(in) :: dimension
+            !! Spatial displacement dimension.
+        type(elasticity_dynamic_problem) :: problem
+        type(constraint_manager) :: constraints
+        type(csr_gmres_solver) :: linear
+        type(newton_solver) :: solver
+        type(nonlinear_solver_info) :: info
+        type(generalized_alpha_options) :: options
+        type(generalized_alpha_info) :: integration_info
+        type(bdf) :: bdf_solver
+        type(csr_matrix) :: mass
+        real(real64), allocatable :: points(:,:), u(:), v(:), a(:), force(:)
+        real(real64), allocatable :: un(:), vn(:), an(:), dense(:,:)
+        real(real64), allocatable :: times(:), us(:,:), vs(:,:), as(:,:)
+        real(real64) :: omega, accepted, suggested, estimate, linear_result
+        integer, allocatable :: fixed(:)
+        integer :: i, n, status, mode, attempts
+        character(:), allocatable :: error
+
+        if (dimension == 2) then
+            call make_mesh(cell_quadrilateral,problem%data%model,points)
+        else
+            call make_mesh(cell_hexahedron,problem%data%model,points)
+        end if
+        problem%data%dimension = dimension
+        problem%data%field_name = 'u'
+        allocate(problem%data%isotropic(1))
+        problem%data%isotropic(1)%young = 10d0
+        problem%data%isotropic(1)%poisson = 0.25d0
+        call assemble_elasticity_mass(problem%data%model, &
+            constant_diffusion_data(1d0),dimension,0d0,mass,error)
+        call require(error == '', 'dynamic mass: '//error)
+        dense = csr_to_dense(mass)
+        n = dimension*size(points,2)
+        allocate(u(n),v(n),a(n),force(n),fixed(n-1))
+        fixed = [(i,i=2,n)]
+        call constraints%initialize_relations(n,fixed,spread(0d0,1,n-1), &
+            spread(1,1,n),[integer ::],[real(real64) ::],error)
+        call require(error == '', 'dynamic constraints: '//error)
+        linear%relative_tolerance = 1d-12
+        solver%absolute_tolerance = 1d-12
+        call bdf_solver%set_absolute_tolerance(1d-10)
+        call bdf_solver%set_relative_tolerance(1d-9)
+        do mode = 1, 2
+            problem%finite_strain = mode == 2
+            u = 0d0
+            v = 0d0
+            a = 0d0
+            u(1) = 1d-4
+            call problem%residual(0d0,u,force,status,error)
+            call require(status == nonlinear_ok, 'dynamic force: '//error)
+            omega = sqrt(force(1)/(u(1)*dense(1,1)))
+            a(1) = -force(1)/dense(1,1)
+            call generalized_alpha_step(problem,mass,constraints,linear, &
+                solver,0d0,0.01d0,1d0,u,v,a,un,vn,an,info,error)
+            call require(error == '', 'elastic dynamic step: '//error)
+            if (mode == 1) then
+                linear_result = un(1)
+                call require(abs(un(1)-u(1)*cos(omega*0.01d0)) < 1d-9, &
+                    'small-strain analytical vibration')
+            else
+                call require(abs(un(1)-linear_result) < 1d-8, &
+                    'finite-strain vibration has linear small-state limit')
+            end if
+            call adaptive_generalized_alpha_step(problem,mass,constraints, &
+                linear,solver,0d0,0.01d0,1d-5,0.01d0,1d0,1d-5,1d-8,1d-8, &
+                20,u,v,a,un,vn,an,accepted,suggested,estimate,attempts, &
+                info,error)
+            call require(error == '' .and. accepted > 0d0 .and. &
+                estimate <= 1d0, 'adaptive elastic step: '//error)
+            options%adaptive = .true.
+            options%step = 0.01d0
+            call integrate_generalized_alpha(problem,mass,constraints,linear, &
+                solver,options,[0d0,0.01d0,0.02d0],u,v,a,times,us,vs,as, &
+                integration_info,error)
+            call require(error == '' .and. size(times) == 3, &
+                'elastic dynamic trajectory: '//error)
+            call require(abs(us(1,3)-u(1)*cos(omega*0.02d0)) < 1d-8, &
+                'elastic dynamic trajectory small-state limit')
+            call integrate_bdf_dynamics(problem,mass,constraints,bdf_solver, &
+                [0d0,0.01d0,0.02d0],u,v,times,us,vs,error)
+            call require(error == '', 'BDF elastic trajectory: '//error)
+            call require(abs(us(1,3)-u(1)*cos(omega*0.02d0)) < 1d-8, &
+                'BDF elastic trajectory small-state limit')
+        end do
+        ! Exercise a genuinely finite deformation rather than only its
+        ! infinitesimal-strain limit.
+        u = 0d0
+        v = 0d0
+        a = 0d0
+        u(1) = 0.15d0
+        problem%finite_strain = .false.
+        call problem%residual(0d0,u,force,status,error)
+        call require(status == nonlinear_ok, 'linear force: '//error)
+        linear_result = force(1)
+        problem%finite_strain = .true.
+        call problem%residual(0d0,u,force,status,error)
+        call require(status == nonlinear_ok .and. &
+            abs(force(1)-linear_result) > 1d-3, &
+            'finite deformation has nonlinear restoring force: '//error)
+        a(1) = -force(1)/dense(1,1)
+        call adaptive_generalized_alpha_step(problem,mass,constraints, &
+            linear,solver,0d0,0.01d0,1d-5,0.01d0,1d0,1d-5,1d-8,1d-8, &
+            20,u,v,a,un,vn,an,accepted,suggested,estimate,attempts, &
+            info,error)
+        call require(error == '' .and. accepted > 0d0 .and. &
+            estimate <= 1d0, 'finite-deformation dynamic step: '//error)
+        call integrate_bdf_dynamics(problem,mass,constraints,bdf_solver, &
+            [0d0,0.01d0,0.02d0],u,v,times,us,vs,error)
+        call require(error == '', 'BDF finite-deformation dynamics: '//error)
+        call require(us(1,3) < u(1), &
+            'BDF finite-deformation body responds to restoring force')
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_local_singular()

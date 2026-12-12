@@ -169,6 +169,33 @@ constraints must remove the rigid-body modes. The optional final residual
 contains support reactions. See the
 [finite-strain example](../../examples/finite_strain_elasticity.f90).
 
+## Structural dynamics
+
+`assemble_elasticity_mass` constructs a consistent vector mass matrix in
+interleaved nodal DOF order. It integrates positive density per reference
+volume and applies an optional reference thickness in 2D (one by default).
+Density uses the same `scalar_diffusion_data` interface and quadrature as
+diffusion capacity; evaluate it at the desired time before integration. The
+generalized-alpha solver treats the resulting mass as constant.
+
+`elasticity_dynamic_problem` adapts both small-strain and finite-strain
+elasticity to the kernel's generalized-alpha integrator. Populate its `data`
+component as for `finite_strain_problem`; set `finite_strain` to select
+total-Lagrangian rather than small-strain mechanics. Loading and temperature
+are evaluated at each force evaluation time. Material limitations and
+reference-load conventions above also apply to dynamics.
+
+Supply fixed affine constraints, initial displacement and velocity, and an
+initial acceleration that satisfies reduced dynamic equilibrium; the
+integrator does not compute it. Moving prescribed displacements and
+history-dependent materials are not supported. The
+[transient elasticity example](../../examples/transient_elasticity.f90)
+demonstrates initial acceleration for one free DOF and both fixed and
+adaptive generalized-alpha integration. It also demonstrates the
+fixed-affine, reduced-coordinate BDF alternative, which does not require
+initial acceleration. General GGL structural constraints are not yet
+available.
+
 ## Steady scalar diffusion
 
 `assemble_diffusion` assembles the weak form of

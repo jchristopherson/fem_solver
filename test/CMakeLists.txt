@@ -54,10 +54,14 @@ add_test(NAME fem_constraints COMMAND fem_constraints_tests)
 add_executable(fem_nonlinear_solvers_tests fem_nonlinear_solvers_tests.f90)
 target_link_libraries(fem_nonlinear_solvers_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_nonlinear_solvers COMMAND fem_nonlinear_solvers_tests)
+add_executable(fem_generalized_alpha_tests fem_generalized_alpha_tests.f90)
+target_link_libraries(fem_generalized_alpha_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_generalized_alpha COMMAND fem_generalized_alpha_tests)
 
 set_tests_properties(fem_mesh_io fem_boundary_conditions
     fem_elements_quadrature fem_assembly fem_linear_solvers fem_constraints
-    fem_nonlinear_solvers fem_mapping fem_diffusion fem_transient_diffusion
+    fem_nonlinear_solvers fem_generalized_alpha fem_mapping fem_diffusion
+    fem_transient_diffusion
     fem_elasticity
     fem_thermoelasticity fem_finite_strain PROPERTIES
     ENVIRONMENT_MODIFICATION
@@ -66,7 +70,8 @@ set_tests_properties(fem_mesh_io fem_boundary_conditions
 if(TARGET arpack)
     set_property(TEST fem_mesh_io fem_boundary_conditions
         fem_elements_quadrature fem_assembly fem_linear_solvers fem_constraints
-        fem_nonlinear_solvers fem_mapping fem_diffusion fem_transient_diffusion
+        fem_nonlinear_solvers fem_generalized_alpha fem_mapping fem_diffusion
+        fem_transient_diffusion
         fem_elasticity
         fem_thermoelasticity fem_finite_strain
         APPEND PROPERTY

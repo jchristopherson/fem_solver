@@ -4,10 +4,12 @@ set(FEM_PHYSICS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion_transient.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/diffusion/fem_diffusion_neumann.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity_materials.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity_mass.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_finite_strain_material.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity_3d.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_finite_strain_problem.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/elasticity/fem_elasticity_dynamic.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_physics.f90
     PARENT_SCOPE
 )

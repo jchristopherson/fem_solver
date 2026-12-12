@@ -310,6 +310,8 @@ into the array as shown above.
 `u = offset + T*q`, where `u` contains all DOFs and `q` contains independent
 DOFs. `coordinates` extracts independent DOFs from a full vector, and
 `expand` projects those coordinates onto the constraint manifold.
+Pass `homogeneous=.true.` to `expand` to form `T*q` without the offset,
+for example when expanding velocities for fixed affine constraints.
 `reduce_vector` computes `T^T*r` and `reduce_matrix` computes `T^T*K*T`.
 Therefore the reduced residual includes the virtual work of dependent DOFs;
 it is not generally just the residual entries at the independent DOFs.
@@ -394,3 +396,55 @@ not prove uniqueness or guarantee that the solution is physically stable.
 The complete callback and solve example in
 [`fem_nonlinear_solvers_tests.f90`](../../test/fem_nonlinear_solvers_tests.f90)
 also exercises recoverable trials and multipoint constraints.
+
+## Second-order dynamics
+
+`dynamic_problem` supplies the full internal-minus-external force and its
+displacement tangent at a given time. `integrate_generalized_alpha` solves
+`M*a + C*v + force(t,u) = 0` in the free coordinates of a fixed affine
+`constraint_manager`. Mass and optional viscous damping are constant CSR
+matrices. The caller must supply a displacement satisfying the constraints,
+velocity and acceleration satisfying their homogeneous form, and an initial
+acceleration satisfying reduced equilibrium. The solver checks constraint
+compatibility but does not calculate or check initial equilibrium.
+
+`generalized_alpha_options%adaptive` chooses between fixed stepping and
+step doubling. The adaptive controller compares one full step with two half
+steps using displacement and velocity tolerances, and accepts the two-half
+step state. Accepted adaptive output points do not include the intermediate
+half steps. `rho_infinity` controls high-frequency dissipation and defaults to
+one; the reported acceleration is the generalized-alpha algorithmic state,
+not necessarily an independently equilibrated end-point acceleration.
+Changing step sizes forfeits the fixed-step method's usual spectral guarantees.
+
+Two input times return the initial state and every accepted end point. Three
+or more input times return only those requested states, without interpolation.
+Fixed-step requested times, including the final time, must align with the
+configured step. Adaptive steps must respect `min_step` and `max_step`, so a
+requested time closer than `min_step` can cause an error. On failure, result
+arrays are unallocated; `generalized_alpha_info` retains progress diagnostics.
+
+As with Newton, callbacks must not commit material history. In particular,
+adaptive stepping discards the full-step trial and any rejected half-step
+paths. A force failure reported as `nonlinear_retry` can trigger a smaller
+adaptive step after Newton's line search is exhausted; fatal callback errors,
+tangent errors, and other Newton failures terminate integration. Automatic
+retry for Newton nonconvergence is not implemented.
+Time-dependent constraint relations and material trial/commit/rollback
+management are not implemented. See the
+[structural dynamics example](../../examples/transient_elasticity.f90).
+
+`integrate_bdf_dynamics` is an alternative DIFFEQ BDF path for the same
+force interface, constant mass and optional damping. It eliminates fixed
+affine constraints and integrates reduced displacement and velocity as a
+first-order system, using a sparse analytical Jacobian. Unlike
+generalized-alpha, it needs no initial acceleration. Initial displacement
+and velocity must satisfy the affine and homogeneous constraints, and at
+least one free coordinate is required. The reduced mass must be suitable
+for the BDF solve. A caller-configured `bdf` instance controls tolerances;
+its output buffer is cleared at the start of the solve.
+
+Two times return accepted BDF points; a longer grid returns the requested
+times. Output arrays are unallocated on failure. Force callback statuses
+and tangent errors propagate through DIFFEQ. This reduced path does not
+implement GGL or general nonlinear holonomic constraints.

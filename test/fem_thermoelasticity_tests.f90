@@ -44,14 +44,70 @@ program fem_thermoelasticity_tests
         cell_quadrilateral8, neumann_condition, constant_boundary_value
     use fem_physics, only : isotropic_elastic_material, &
         anisotropic_elastic_material, assemble_elasticity_2d, &
-        assemble_elasticity_3d, plane_stress, plane_strain
+        assemble_elasticity_3d, plane_stress, plane_strain, &
+        assemble_elasticity_mass, constant_diffusion_data
     use test_temperatures, only : affine_temperature
     implicit none
 
     call test_planar_thermal()
     call test_solid_elements()
     call test_solid_faces()
+    call test_mass()
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_mass()
+        !! Check analytical consistent mass for unit square and cube cells.
+        type(mesh) :: model
+        type(csr_matrix) :: matrix
+        type(constant_diffusion_data) :: density
+        real(real64), allocatable :: dense(:,:)
+        integer :: i, j
+        character(:), allocatable :: error
+
+        model%coordinates = reshape([0d0,0d0,0d0, 1d0,0d0,0d0, &
+            1d0,1d0,0d0, 0d0,1d0,0d0],[3,4])
+        model%node_ids = [(int(i,int64),i=1,4)]
+        model%cell_ids = [1_int64]
+        model%cell_types = [cell_quadrilateral]
+        model%offsets = [1,5]
+        model%connectivity = [1,2,3,4]
+        density%value = 3d0
+        call assemble_elasticity_mass(model,density,2,0d0,matrix,error, &
+            thickness=2d0)
+        call require(error == '', 'planar consistent mass: '//error)
+        dense = csr_to_dense(matrix)
+        call require(abs(dense(1,1)-6d0/9d0) < 1d-12 .and. &
+            abs(dense(1,3)-6d0/18d0) < 1d-12, 'planar mass entries')
+        do i = 1, 4
+            do j = 1, 4
+                call require(abs(dense(2*i-1,2*j)) < 1d-14, &
+                    'planar mass has no cross-component coupling')
+            end do
+        end do
+        call require(abs(sum(dense(1::2,1::2))-6d0) < 1d-12, &
+            'planar total mass')
+        model%coordinates = reshape([0d0,0d0,0d0, 1d0,0d0,0d0, &
+            1d0,1d0,0d0, 0d0,1d0,0d0, 0d0,0d0,1d0, 1d0,0d0,1d0, &
+            1d0,1d0,1d0, 0d0,1d0,1d0],[3,8])
+        model%node_ids = [(int(i,int64),i=1,8)]
+        model%cell_types = [cell_hexahedron]
+        model%offsets = [1,9]
+        model%connectivity = [(i,i=1,8)]
+        call assemble_elasticity_mass(model,density,3,0d0,matrix,error)
+        call require(error == '', 'solid consistent mass: '//error)
+        dense = csr_to_dense(matrix)
+        call require(abs(dense(1,1)-3d0/27d0) < 1d-12 .and. &
+            abs(sum(dense(1::3,1::3))-3d0) < 1d-12, &
+            'solid mass entries and total')
+        density%value = -1d0
+        call assemble_elasticity_mass(model,density,3,0d0,matrix,error)
+        call require(len(error) > 0 .and. .not. allocated(matrix%values), &
+            'invalid mass density returns no matrix')
+        density%value = 1d0
+        call assemble_elasticity_mass(model,density,2,0d0,matrix,error)
+        call require(len(error) > 0 .and. .not. allocated(matrix%values), &
+            'mass dimension must match mesh')
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_planar_thermal()
         !! Verify plane stress and plane strain reduction with thermal coupling.

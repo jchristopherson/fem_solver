@@ -5,6 +5,8 @@ module fem_physics
     use fem_diffusion_transient
     use fem_diffusion_neumann
     use fem_elasticity
+    use fem_elasticity_mass
     use fem_elasticity_3d
     use fem_finite_strain_problem
+    use fem_elasticity_dynamic
 end module

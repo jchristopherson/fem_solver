@@ -511,7 +511,7 @@ contains
         end if
     end subroutine
 ! ------------------------------------------------------------------------------
-    subroutine expand(this, q, x, error)
+    subroutine expand(this, q, x, error, homogeneous)
         !! Form the full feasible vector from independent coordinates.
         !! X is unallocated on failure.
         class(constraint_manager), intent(in) :: this
@@ -522,6 +522,8 @@ contains
             !! Full vector OFFSET + TRANSFORM*Q.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a description of the failure.
+        logical, optional, intent(in) :: homogeneous
+            !! If true, omit the offset and form TRANSFORM*Q.
         real(real64), allocatable, dimension(:) :: result
         integer :: i, p
         real(real64) :: value
@@ -536,6 +538,9 @@ contains
             return
         end if
         result = this%offset
+        if (present(homogeneous)) then
+            if (homogeneous) result = 0d0
+        end if
         if (this%selection_only) then
             result(this%free_dofs) = q
             call move_alloc(result, x)
