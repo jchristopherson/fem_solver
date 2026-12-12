@@ -17,4 +17,5 @@ module fem_kernel
     use fem_nonlinear_solvers
     use fem_generalized_alpha
     use fem_bdf_dynamics
+    use fem_ggl_dynamics
 end module

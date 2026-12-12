@@ -16,6 +16,7 @@ set(FEM_KERNEL_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_nonlinear_solvers.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_generalized_alpha.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_bdf_dynamics.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/solvers/fem_ggl_dynamics.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_kernel.f90
     PARENT_SCOPE
 )

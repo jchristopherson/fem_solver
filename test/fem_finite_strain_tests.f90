@@ -31,6 +31,56 @@ contains
     end subroutine
 end module
 
+module finite_dynamic_constraint
+    !! A fixed displacement component for GGL elasticity comparisons.
+    use iso_fortran_env, only : real64
+    use fem_kernel, only : holonomic_constraints, nonlinear_ok
+    implicit none
+    type, extends(holonomic_constraints) :: fixed_component
+        !! Prescribe zero displacement at the second DOF.
+    contains
+        procedure :: residual => fixed_residual
+        procedure :: jacobian => fixed_jacobian
+        procedure :: curvature => fixed_curvature
+    end type
+contains
+    subroutine fixed_residual(this, u, value, status, error)
+        !! Evaluate the prescribed-component constraint.
+        class(fixed_component), intent(inout) :: this
+        real(real64), intent(in) :: u(:)
+        real(real64), intent(out) :: value(:)
+        integer, intent(out) :: status
+        character(:), allocatable, intent(out) :: error
+        value(1) = u(2)
+        status = nonlinear_ok
+        error = ''
+    end subroutine
+    subroutine fixed_jacobian(this, u, jacobian, status, error)
+        !! Return the component selector.
+        class(fixed_component), intent(inout) :: this
+        real(real64), intent(in) :: u(:)
+        real(real64), intent(out) :: jacobian(:,:)
+        integer, intent(out) :: status
+        character(:), allocatable, intent(out) :: error
+        jacobian = 0d0
+        jacobian(1,2) = 1d0
+        status = nonlinear_ok
+        error = ''
+    end subroutine
+    subroutine fixed_curvature(this, u, direction, velocity, value, &
+        status, error)
+        !! Return zero curvature for a fixed component.
+        class(fixed_component), intent(inout) :: this
+        real(real64), intent(in) :: u(:), direction(:), velocity(:)
+        real(real64), intent(out) :: value(:)
+        integer, intent(out) :: status
+        character(:), allocatable, intent(out) :: error
+        value = 0d0
+        status = nonlinear_ok
+        error = ''
+    end subroutine
+end module
+
 program fem_finite_strain_tests
     !! Verify objective response, consistent tangents and thermal expansion.
     use iso_fortran_env, only : real64, int64
@@ -44,7 +94,7 @@ program fem_finite_strain_tests
         nonlinear_error, constant_boundary_value, nonlinear_ok, &
         generalized_alpha_step, adaptive_generalized_alpha_step, &
         generalized_alpha_options, generalized_alpha_info, &
-        integrate_generalized_alpha, integrate_bdf_dynamics
+        integrate_generalized_alpha, integrate_bdf_dynamics, integrate_bdf_ggl
     use fem_physics, only : isotropic_elastic_material, &
         anisotropic_elastic_material, plane_stress, plane_strain, &
         assemble_finite_strain_2d, assemble_finite_strain_3d, &
@@ -53,6 +103,7 @@ program fem_finite_strain_tests
         elasticity_dynamic_problem
     use fem_finite_strain_material, only : finite_plane_stress_response
     use finite_test_temperature, only : failing_temperature
+    use finite_dynamic_constraint, only : fixed_component
     implicit none
 
     call test_planar(plane_stress)
@@ -156,10 +207,12 @@ contains
         type(generalized_alpha_options) :: options
         type(generalized_alpha_info) :: integration_info
         type(bdf) :: bdf_solver
+        type(fixed_component) :: ggl_constraints
         type(csr_matrix) :: mass
         real(real64), allocatable :: points(:,:), u(:), v(:), a(:), force(:)
         real(real64), allocatable :: un(:), vn(:), an(:), dense(:,:)
         real(real64), allocatable :: times(:), us(:,:), vs(:,:), as(:,:)
+        real(real64), allocatable :: expected(:,:), lambda(:,:), mu(:,:)
         real(real64) :: omega, accepted, suggested, estimate, linear_result
         integer, allocatable :: fixed(:)
         integer :: i, n, status, mode, attempts
@@ -258,6 +311,25 @@ contains
         call require(error == '', 'BDF finite-deformation dynamics: '//error)
         call require(us(1,3) < u(1), &
             'BDF finite-deformation body responds to restoring force')
+        call constraints%initialize_relations(n,[2],[0d0],[1,1], &
+            [integer ::],[real(real64) ::],error)
+        call require(error == '', 'BDF comparison constraint')
+        u = 0d0
+        v = 0d0
+        u(1) = 0.02d0
+        do mode = 1, 2
+            problem%finite_strain = mode == 2
+            call integrate_bdf_dynamics(problem,mass,constraints,bdf_solver, &
+                [0d0,0.001d0,0.002d0],u,v,times,us,vs,error)
+            call require(error == '', 'reduced BDF comparison: '//error)
+            expected = us
+            call integrate_bdf_ggl(problem,ggl_constraints,1,mass,bdf_solver, &
+                [0d0,0.001d0,0.002d0],u,v,1d-12, &
+                times,us,vs,lambda,mu,error)
+            call require(error == '', 'GGL elastic trajectory: '//error)
+            call require(maxval(abs(us-expected)) < 1d-6, &
+                'GGL elasticity agrees with reduced BDF')
+        end do
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_local_singular()

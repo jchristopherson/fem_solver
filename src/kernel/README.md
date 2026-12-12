@@ -447,4 +447,37 @@ its output buffer is cleared at the start of the solve.
 Two times return accepted BDF points; a longer grid returns the requested
 times. Output arrays are unallocated on failure. Force callback statuses
 and tangent errors propagate through DIFFEQ. This reduced path does not
-implement GGL or general nonlinear holonomic constraints.
+implement general nonlinear holonomic constraints.
+
+`integrate_bdf_ggl` instead uses DIFFEQ's stabilized index-1 GGL formulation
+for autonomous holonomic constraints `g(u)=0`. Extend
+`holonomic_constraints` to provide the constraint residual, its Jacobian
+`G = dg/du`, and curvature `DG(u)[direction]*velocity`. These callbacks
+use the same `nonlinear_ok`, `nonlinear_retry`, and `nonlinear_error`
+statuses as force evaluations. They must accept off-manifold trials and
+must not commit history. Constraints depending explicitly on time are not
+supported.
+
+Supply the full constant mass, optional constant damping, independent
+constraint count, and initial displacement and physical velocity. The
+initial state must satisfy both `g(u)=0` and `G*v=0` within the supplied
+absolute constraint tolerance. The solver computes initial multipliers;
+no initial acceleration is needed. A nonsingular physical mass and
+independent constraints are required; symmetric positive-definite mass
+is sufficient for the required constraint systems to be nonsingular.
+Optional `alpha` and `beta` set the nonnegative stabilization rates.
+
+The output includes force multipliers `lambda` and kinematic multipliers
+`mu`: the equations use `M*a = -force - C*v - G^T*lambda` and
+`u_dot = v + G^T*mu`. Two times return accepted BDF points; a longer grid
+returns interpolated states at the requested times. Neither accepted nor
+interpolated states are projected onto the constraint manifold, so monitor
+constraint drift. All output arrays are unallocated on failure. Callback
+statuses and DIFFEQ numerical failures propagate to the caller.
+
+The GGL path currently uses a dense finite-difference Jacobian of the full
+augmented system, with serial callback evaluations and sparse physical-mass
+solves. It can therefore be expensive for large FEM models; use the sparse
+reduced-coordinate path above for fixed affine constraints when suitable.
+The [GGL tests](../../test/fem_ggl_dynamics_tests.f90) show a nonlinear
+constraint and multiplier usage.

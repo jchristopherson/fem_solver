@@ -32,12 +32,12 @@ if(NOT autodiff_FOUND)
   FetchContent_MakeAvailable(autodiff)
 endif()
 
-find_package(diffeq 3.4 CONFIG QUIET)
+find_package(diffeq 3.4.1 CONFIG QUIET)
 if (NOT diffeq_FOUND)
   FetchContent_Declare(
     diffeq
     GIT_REPOSITORY "https://github.com/jchristopherson/diffeq"
-    GIT_TAG main
+    GIT_TAG v3.4.1
   )
   FetchContent_MakeAvailable(diffeq)
   if(NOT TARGET diffeq::diffeq)

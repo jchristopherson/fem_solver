@@ -179,7 +179,7 @@ diffusion capacity; evaluate it at the desired time before integration. The
 generalized-alpha solver treats the resulting mass as constant.
 
 `elasticity_dynamic_problem` adapts both small-strain and finite-strain
-elasticity to the kernel's generalized-alpha integrator. Populate its `data`
+elasticity to the kernel's dynamics integrators. Populate its `data`
 component as for `finite_strain_problem`; set `finite_strain` to select
 total-Lagrangian rather than small-strain mechanics. Loading and temperature
 are evaluated at each force evaluation time. Material limitations and
@@ -193,8 +193,10 @@ history-dependent materials are not supported. The
 demonstrates initial acceleration for one free DOF and both fixed and
 adaptive generalized-alpha integration. It also demonstrates the
 fixed-affine, reduced-coordinate BDF alternative, which does not require
-initial acceleration. General GGL structural constraints are not yet
-available.
+initial acceleration. For autonomous nonlinear holonomic constraints, use
+the kernel's `integrate_bdf_ggl` with the same dynamic problem and an
+implementation of `holonomic_constraints`. GGL also needs no initial
+acceleration, but requires initially consistent displacement and velocity.
 
 ## Steady scalar diffusion
 
@@ -352,7 +354,7 @@ match field-based diffusion assembly; no essential constraints are applied.
 ### Transient diffusion
 
 `solve_transient_diffusion` integrates
-$c(x,t)u_t-\nabla\cdot(K\nabla u)=f$ with DIFFEQ 3.4 BDF, using the
+$c(x,t)u_t-\nabla\cdot(K\nabla u)=f$ with DIFFEQ 3.4.1 BDF, using the
 consistent capacity matrix and sparse Newton systems. Populate a
 `transient_diffusion_problem` with a mesh, `field_name`, positive `capacity`,
 `source`, and exactly one of scalar `conductivity`, planar `tensor`, 3D
@@ -378,7 +380,7 @@ previous output is cleared before each call. Check the returned error and
 `get_integration_successful()`; on failure both output arrays are
 unallocated. Callback diagnostics and BDF status codes are included in the
 error. A finite nonpositive nonlinear trial conductivity is marked
-recoverable by the callback, but DIFFEQ 3.4 propagates that failure to the
+recoverable by the callback, but DIFFEQ 3.4.1 propagates that failure to the
 caller rather than automatically retrying it.
 
 The current implementation reassembles coefficients and natural loads on
