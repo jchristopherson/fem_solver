@@ -82,3 +82,6 @@ multi-configuration generator such as Visual Studio, add `--config Debug` or
 Compiler-specific CMake presets are provided in
 [`CMakePresets.json`](CMakePresets.json). See [STYLE_GUIDE.md](STYLE_GUIDE.md)
 for contribution and formatting conventions.
+
+Opt-in performance benchmarks and measurement guidance are described in the
+[benchmark guide](benchmarks/README.md).
