@@ -5,7 +5,7 @@ set_target_properties(fem_benchmark_common PROPERTIES
 target_include_directories(fem_benchmark_common PUBLIC
     "${CMAKE_CURRENT_BINARY_DIR}/modules")
 
-foreach(name electrostatic thermal structural mixed)
+foreach(name electrostatic thermal structural mixed large_electrostatic transient_beam)
     add_executable(benchmark_${name} benchmark_${name}.f90)
     target_link_libraries(benchmark_${name} PRIVATE fem_benchmark_common)
     set_target_properties(benchmark_${name} PROPERTIES
@@ -23,3 +23,12 @@ foreach(name electrostatic thermal structural mixed)
             ENVIRONMENT "OMP_NUM_THREADS=1;MKL_NUM_THREADS=1")
     endif()
 endforeach()
+
+if(BUILD_TESTING)
+    add_test(NAME benchmark_large_electrostatic_invalid_size
+        COMMAND benchmark_large_electrostatic 1025)
+    add_test(NAME benchmark_transient_beam_invalid_size
+        COMMAND benchmark_transient_beam 1)
+    set_tests_properties(benchmark_large_electrostatic_invalid_size
+        benchmark_transient_beam_invalid_size PROPERTIES WILL_FAIL TRUE)
+endif()

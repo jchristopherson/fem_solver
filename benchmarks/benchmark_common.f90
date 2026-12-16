@@ -14,14 +14,18 @@ module benchmark_common
     public :: make_section, check, require, timestamp, print_header, print_time
 contains
 ! ------------------------------------------------------------------------------
-    integer function benchmark_size(default) result(n)
+    integer function benchmark_size(default, maximum) result(n)
         !! Read the optional mesh subdivision argument.
         integer, intent(in) :: default
             !! Subdivision count used when no argument is supplied.
+        integer, optional, intent(in) :: maximum
+            !! Largest allowed subdivision count; defaults to 80.
         character(64) :: text
-        integer :: status
+        integer :: status, limit
 
         n = default
+        limit = 80
+        if (present(maximum)) limit = maximum
         if (command_argument_count() > 1) error stop 'Expected at most one size argument'
         if (command_argument_count() == 1) then
             call get_command_argument(1,text,status=status)
@@ -29,7 +33,10 @@ contains
             read(text,*,iostat=status) n
             if (status /= 0) error stop 'Size must be an integer'
         end if
-        if (n < 1 .or. n > 80) error stop 'Size must be between 1 and 80'
+        if (n < 1 .or. n > limit) then
+            write(*,'(a,i0)') 'Size must be between 1 and ',limit
+            error stop 1
+        end if
     end function
 ! ------------------------------------------------------------------------------
     subroutine make_grid(model, nx, ny, nz, kind)

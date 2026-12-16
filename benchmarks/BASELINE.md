@@ -72,7 +72,7 @@ mesh-refinement observations, not independent analytical solutions for the
 shell and mixed models. The mixed benchmark also verifies that the beam
 stiffener reduces compliance relative to the shell-only model.
 
-## Interpretation
+## Interpretation of the original cases
 
 - There is no consistent, measurable thread-count improvement in these runs.
   This does not establish how larger systems or different hardware scale.
@@ -89,5 +89,165 @@ stiffener reduces compliance relative to the shell-only model.
   full matrices, not necessarily the reduced/shifted matrices actually used
   by each solver. Thread activation and oversubscription must be measured,
   not assumed.
+
+## Larger electrostatic and transient systems
+
+The following measurements used the same machine, build, and thread-control
+environment described above. The workloads were run sequentially, without
+explicit affinity. These remain exploratory measurements on a shared machine.
+
+The Q4 electrostatic case has 102,400 cells, 103,041 nodes, 102,399 free
+equations, and 917,755 entries in the reduced matrix. The reported OpenMP
+probe team sizes were 1, 2, and 4 respectively; this separate probe does not
+establish the number of threads used inside any particular kernel. Each table
+entry is the median of three process runs, in seconds.
+
+| Phase | 1 thread | 2 threads | 4 threads |
+|---|---:|---:|---:|
+| Assembly including CSR finalization | 3.680 | 3.684 | 3.651 |
+| Constraint reduction | 0.0125 | 0.0124 | 0.0130 |
+| 200 warmed-up reduced CSR operator products | 0.1754 | 0.1388 | 0.1112 |
+| GMRES including ILUT setup | 9.526 | 9.644 | 9.641 |
+
+The 200-product ranges were 0.1673 to 0.1928, 0.1155 to 0.1424, and
+0.1107 to 0.1128 seconds, respectively. Their four-thread median was about
+1.58 times faster than one thread, but the end-to-end solver did not show a
+corresponding improvement. The repeated-product measurement includes input
+validation and reuses a single vector, so it is not a complete solver
+measurement. All solves used 211 operator products; the potential error
+was below `8.5e-9` and the true residual norm below `1.8e-10`.
+
+The transient beam has 16,667 elements, 100,002 free structural equations,
+and 200,004 first-order BDF state equations. Each full stiffness and mass
+matrix has 500,020 stored entries. The initial condition excites the
+fundamental axial mode. The table shows one process run per thread count, in
+seconds; unlike the electrostatic table, these are not medians.
+
+| Phase | 1 thread | 2 threads | 4 threads |
+|---|---:|---:|---:|
+| Stiffness assembly including CSR finalization | 0.047 | 0.049 | 0.051 |
+| Mass assembly including CSR finalization | 0.067 | 0.066 | 0.068 |
+| Generalized-alpha integration | 4.468 | 4.423 | 4.697 |
+| BDF integration | 48.414 | 51.087 | 51.259 |
+
+Generalized-alpha took ten fixed steps and BDF used adaptive steps. Their
+accuracy and work differ, so their times are not a direct method comparison.
+The maximum final displacement or frequency-scaled velocity error was below
+`3.3e-5` for generalized-alpha and `1.5e-8` for BDF. One run per setting
+does not establish transient scaling; repeat on an isolated machine and
+profile solver setup and integration separately before drawing conclusions.
+
+## Further stress test
+
+These runs used the same build and environment as above. Because the machine
+was shared and had limited available memory, processes had a 3 GiB commit
+limit and were stopped if system physical or commit headroom fell below
+1 GiB. Memory figures below are sampled process private bytes, not guaranteed
+peak measurements. Each timing is one run, not a median.
+
+The transient beam used 25,000 elements, 150,000 free structural equations,
+and 300,000 BDF state equations:
+
+| Phase | 1 thread | 2 threads | 4 threads |
+|---|---:|---:|---:|
+| Generalized-alpha integration | 5.486 | 5.565 | 5.347 |
+| BDF integration | 72.282 | 73.434 | 72.004 |
+
+Sampled private memory reached about 2.96 GB. The final displacement or
+frequency-scaled velocity error was below `3.3e-5` for generalized-alpha and
+`1.5e-8` for BDF. These single samples show no compelling thread-count
+improvement and are not an equal-accuracy comparison between methods.
+
+A 50,000-element beam attempt (300,000 structural equations) was stopped
+after more than ten minutes, before a generalized-alpha timing was printed.
+It had not hit the memory limit; no completed integration timing or numerical
+result is available for that attempt.
+
+A one-thread electrostatic run with 589,823 free equations completed in
+21.560 seconds for assembly, 1.169 seconds for 200 operator products, and
+155.973 seconds for the solve including ILUT setup. It used 984 solver
+products, reached about 954 MB sampled private memory, and had a maximum
+potential error below `3e-8`. This is a different size from the previous
+electrostatic table and is not a thread-scaling comparison.
+
+The largest completed electrostatic case used a 1,024 x 1,024 Q4 grid,
+1,048,575 free equations, and 9,424,891 reduced-matrix entries:
+
+| Phase | 1 thread | 4 threads |
+|---|---:|---:|
+| Assembly including CSR finalization | 39.299 | 39.009 |
+| Constraint reduction | 0.119 | 0.132 |
+| 200 warmed-up reduced CSR operator products | 2.147 | 1.491 |
+| GMRES including ILUT setup | 438.557 | 433.556 |
+
+The four-thread operator-product time was about 1.44 times faster in these
+single samples, while the complete solver times differed by about 1%.
+Further repetitions and profiling are required to establish scaling and
+identify the dominant solver costs. The OpenMP team probe reported the
+requested team size but does not measure solver-kernel participation. Both
+solves used 1,718 matrix products, had a true residual norm below `3.2e-10`,
+and had a maximum potential error below `4.6e-8`. Sampled private memory was
+about 1.70 GB in each run.
+
+## Transient solver profile
+
+The 25,000-element beam was also profiled using separately instrumented
+copies of diffeq and linalg. These are elapsed wall times from single
+one-thread runs, with the same memory guard and thread settings as above;
+instrumentation and shared-machine activity affect timings. Generalized-alpha
+used ten fixed steps of 0.01. BDF used adaptive steps with relative tolerance
+`1e-7` and absolute tolerance `1e-9`.
+
+| Measurement | Generalized-alpha | BDF |
+|---|---:|---:|
+| Integration time | 5.491 s | 72.002 s |
+| Accepted steps | 10 | 37 |
+| Rejected steps | N/A | 7 |
+| Linear solves | 10 | 120 |
+| Maximum final displacement or frequency-scaled velocity error | `3.218e-5` | `1.477e-8` |
+
+BDF used modified Newton: all 44 nonlinear attempts used that method, and
+none fell back to full Newton. It built and factorized 19 iteration matrices.
+The 120 sparse linear solves took 65.308 s, including 2.822 s in PGMRES setup
+and 61.543 s in the GMRES core. The core includes 60.262 s in 120 ILUT
+preconditioner applications and 0.576 s in sparse matrix products; these
+nested times must not be added to their enclosing times. Building the
+iteration matrices took 0.893 s, and factorization took 2.840 s.
+
+The time ratio is not an equal-accuracy method comparison. In a separate
+one-thread run with BDF tolerances relaxed to `1e-3` relative and `1e-5`
+absolute, generalized-alpha took 5.369 s and BDF took 41.064 s. Their
+respective final errors were `3.218e-5` and `4.640e-5`; BDF accepted 14
+steps, rejected 6, and performed 68 linear solves. Similar final errors in
+this metric do not establish equal accuracy throughout the solution.
+
+### Isolated narrow-level experiment
+
+The ILUT triangular solves use dependency levels. In the existing linalg
+implementation, an OpenMP parallel loop is entered even for levels below
+its 256-row parallel threshold. An experimental linalg copy instead runs
+those narrow levels directly as serial loops, retaining the existing
+parallel path for wider levels. This is not a change to the library or its
+dependencies.
+
+| One-thread measurement | Original instrumented copy | Experimental copy |
+|---|---:|---:|
+| Generalized-alpha integration | 5.491 s | 1.771 s |
+| BDF integration | 72.002 s | 12.737 s |
+| BDF ILUT preconditioner applications | 60.262 s | 0.770 s |
+
+The experimental run had the same step, nonlinear-attempt, factorization,
+and linear-solve counts and the same final errors to the reported precision.
+Its 120 preconditioner applications traversed 12 million dependency levels;
+11,999,880 were narrower than 256 rows. These results strongly implicate
+the overhead of repeatedly entering serialized OpenMP regions for this
+particular beam workload. A four-thread experimental run took 1.796 s for
+generalized-alpha and 12.805 s for BDF, with the same solver counts and
+similar errors; these single runs do not establish thread scaling.
+
+The experimental copy still spent 2.972 s in BDF PGMRES setup and 2.859 s
+in factorization. Avoiding repeated setup where factors and scheduling
+remain valid may be worth investigating after validating a narrow-level fix
+across other matrices and thread counts.
 
 See [README.md](README.md) for reproduction and timing boundaries.
