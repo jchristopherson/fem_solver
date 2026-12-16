@@ -83,6 +83,12 @@ Warp By Vector filter and select the desired mode. A mode shape's sign and
 amplitude depend on its normalization; its deformation scale is not a
 physical displacement unless explicitly specified.
 
+The same method accepts optional `cell_fields` and `cell_vectors` arrays of
+`cell_field` and `cell_vector_field`, respectively, in mesh cell order. Cell
+vectors also produce component and magnitude arrays; their names must be
+unique within the cell-data namespace, independently of point-data names.
+Cell field values must be finite.
+
 Optional `metadata` accepts `vtu_scalar_metadata` entries, written as VTU
 dataset field data. For example, a scalar named `frequency_mode_001_Hz` can
 record the frequency associated with a vector named `mode_001`. The caller

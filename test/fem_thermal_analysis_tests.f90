@@ -3,7 +3,8 @@
 program fem_thermal_analysis_tests
     !! Verify steady thermal workflows for quadratic 3D solid conduction.
     use iso_fortran_env, only : real64, int64
-    use fem_application, only : solve_steady_thermal
+    use fem_application, only : solve_steady_thermal, write_thermal_vtu, &
+        report_thermal_state
     use fem_kernel, only : mesh, constraint_manager, csr_gmres_solver, &
         iterative_solver_info, cell_hexahedron20, cell_quadrilateral8, &
         reference_element, create_element, neumann_condition, robin_condition, &
@@ -24,6 +25,7 @@ contains
         type(csr_gmres_solver) :: solver
         type(iterative_solver_info) :: info
         type(diffusion_report) :: report
+        type(diffusion_report) :: recovered
         real(real64), allocatable :: temperature(:)
         integer, allocatable :: fixed_dofs(:)
         character(:), allocatable :: error
@@ -47,6 +49,72 @@ contains
             'thermal report returns physical heat flux -k*grad(T)')
         call require(size(report%reaction_node_ids) == size(fixed_dofs), &
             'thermal report includes requested prescribed-temperature reactions')
+        call report_thermal_state( &
+            problem, &
+            temperature, &
+            0d0, &
+            recovered, &
+            error &
+        )
+        call require(error == '', 'recover thermal state: '//error)
+        call write_thermal_vtu( &
+            'thermal-post-test.vtu', &
+            problem%model, &
+            temperature, &
+            recovered, &
+            error &
+        )
+        call require(error == '', 'write thermal output: '//error)
+        call check_output_array('PointData','heat_flux_x',spread(-2d0,1,20))
+        call check_output_array('CellData','heat_flux_magnitude',[2d0,0d0])
+        call check_output_array('CellData','recovered_field_valid',[1d0,0d0])
+        deallocate(problem%source)
+        call report_thermal_state( &
+            problem, &
+            temperature, &
+            0d0, &
+            recovered, &
+            error &
+        )
+        call require(len(error) > 0, 'reject missing thermal source')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine check_output_array(section, name, expected)
+        !! Check a scalar output array in the selected VTU section.
+        character(*), intent(in) :: section
+            !! PointData or CellData XML section.
+        character(*), intent(in) :: name
+            !! Scalar field name.
+        real(real64), intent(in), dimension(:) :: expected
+            !! Expected entries in file order.
+        character(1024) :: line
+        integer :: u, status, i
+        real(real64) :: value
+        logical :: inside, found
+
+        open(newunit=u,file='thermal-post-test.vtu', &
+            status='old',iostat=status)
+        call require(status == 0, 'open thermal output')
+        inside = .false.
+        found = .false.
+        do
+            read(u,'(a)',iostat=status) line
+            if (status /= 0) exit
+            if (index(line,'<'//section//'>') /= 0) inside = .true.
+            if (index(line,'</'//section//'>') /= 0) inside = .false.
+            if (inside .and. index(line,'Name="'//name//'"') /= 0) then
+                found = .true.
+                exit
+            end if
+        end do
+        call require(found, 'find output array '//name)
+        do i = 1, size(expected)
+            read(u,*,iostat=status) value
+            call require(status == 0, 'read output array '//name)
+            call require(abs(value-expected(i)) < 1d-9, &
+                'compare output array '//name)
+        end do
+        close(u)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_pure_neumann_solid()

@@ -5,4 +5,8 @@ module fem_application
     use fem_structural_analysis
     use fem_beam_shell_analysis
     use fem_thermal_analysis
+    use fem_post_processing
+    use fem_electrostatic_post
+    use fem_thermal_post
+    use fem_structural_post
 end module

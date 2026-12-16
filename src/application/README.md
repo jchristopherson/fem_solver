@@ -31,6 +31,17 @@ constraints, and solver. Field samples are returned as arrays with their cell
 IDs, positions, and quadrature weights; no element-to-node averaging is
 performed.
 
+`write_electrostatic_vtu` accepts the mesh, nodal potential, and an
+`electrostatic_field_report`. It writes potential and both electric-field and
+electric-displacement vectors as point and cell data. Cell values are physical
+quadrature-weighted averages; each nodal value is the measure-weighted average
+of adjacent sampled cells. Nodal averaging can smooth real jumps at material
+interfaces. The `recovered_field_valid` arrays flag cells with samples and
+nodes adjacent to sampled cells; values without samples are zero placeholders,
+not physical results. Vector magnitudes are calculated after averaging.
+`average_quadrature_samples` also exposes the averaging operation independently
+of VTU output.
+
 ## Steady thermal analysis
 
 `solve_steady_thermal` assembles and solves the thermal problem, then reports
@@ -48,6 +59,11 @@ With SI units, use kelvin for temperature, W/(m K) for conductivity, W/m^3
 for volumetric sources, and W/m^2 for reported heat flux. Neumann input uses
 the weak-form natural term \(n\cdot K\nabla T\); `diffusion_report%fluxes`
 returns physical heat flux \(-K\nabla T\).
+
+`report_thermal_state` recovers the flux report independently of the solve.
+`write_thermal_vtu` exports nodal temperature and heat-flux averages at nodes
+and cells, using the same averaging and validity flags as the electrostatic
+output described above.
 
 The pure-Neumann path is useful for insulated steady systems whose total
 source and boundary flux are compatible. Temperature is only determined up
@@ -70,6 +86,13 @@ is `sqrt(eigenvalue)/(2*pi)`. These are unstressed small-strain modes: the
 current beam and shell formulations do not include geometric prestress.
 Consistent shell mass has massless drilling rotations, so modal constraints
 or basis-size controls may need to account for a singular mass matrix.
+
+`write_structural_vtu` exports interleaved two- or three-component
+translations, or six-DOF translations and rotations. For modal results,
+`write_structural_modes_vtu` writes each translation and, for six-DOF models,
+rotation as separate vectors. It records every eigenvalue and records frequency
+only for positive eigenvalues; mode amplitudes retain the caller's
+normalization.
 
 ### Mixed beam-shell structures
 

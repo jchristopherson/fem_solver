@@ -4,7 +4,8 @@ program fem_structural_analysis_tests
     !! Verify static and modal application workflows for beams and shells.
     use iso_fortran_env, only : real64, int64
     use fem_application, only : solve_beam_static, solve_shell_static, &
-        solve_beam_modes, solve_shell_modes
+        solve_beam_modes, solve_shell_modes, write_structural_vtu, &
+        write_structural_modes_vtu
     use fem_kernel, only : mesh, constraint_manager, csr_gmres_solver, &
         iterative_solver_info, modal_options, modal_info, cell_line, &
         cell_quadrilateral8
@@ -17,7 +18,113 @@ program fem_structural_analysis_tests
     call test_beam_modes()
     call test_shell_static()
     call test_shell_modes()
+    call test_structural_output()
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_structural_output()
+        !! Check separation of beam translations and rotations and mode data.
+        type(mesh) :: model
+        type(beam_section) :: section
+        real(real64) :: state(12), modes(12,2), eigenvalues(2), pi
+        character(:), allocatable :: error
+        integer :: i
+
+        call make_beam(model,section)
+        state = [(real(i,real64),i=1,12)]
+        call write_structural_vtu( &
+            'structural-post-test.vtu', &
+            model, &
+            state, &
+            6, &
+            error &
+        )
+        call require(error == '', 'write structural state: '//error)
+        call check_output_array('displacement_x',[1d0,7d0])
+        call check_output_array('rotation_z',[6d0,12d0])
+        modes(:,1) = state
+        modes(:,2) = -state
+        pi = acos(-1d0)
+        eigenvalues = [4d0*pi*pi,-1d0]
+        call write_structural_modes_vtu( &
+            'structural-post-test.vtu', &
+            model, &
+            modes, &
+            eigenvalues, &
+            6, &
+            error &
+        )
+        call require(error == '', 'write structural modes: '//error)
+        call check_output_array('mode_1_displacement_x',[1d0,7d0])
+        call check_output_array('mode_2_rotation_z',[-6d0,-12d0])
+        call check_output_array('mode_1_frequency_hz',[1d0])
+        call check_output_array('mode_2_eigenvalue',[-1d0])
+        call require(.not. output_has_name('mode_2_frequency_hz'), &
+            'nonpositive eigenvalue has no real frequency')
+        call write_structural_vtu( &
+            'structural-post-test.vtu', &
+            model, &
+            state, &
+            5, &
+            error &
+        )
+        call require(len(error) > 0, 'reject unsupported structural DOFs')
+        call check_output_array('mode_2_eigenvalue',[-1d0])
+    end subroutine
+! ------------------------------------------------------------------------------
+    logical function output_has_name(name) result(found)
+        !! Check whether a named array exists in the structural VTU.
+        character(*), intent(in) :: name
+            !! Array name.
+        character(1024) :: line
+        integer :: u, status
+
+        open(newunit=u,file='structural-post-test.vtu', &
+            status='old',iostat=status)
+        call require(status == 0, 'open structural output')
+        found = .false.
+        do
+            read(u,'(a)',iostat=status) line
+            if (status /= 0) exit
+            if (index(line,'Name="'//name//'"') /= 0) then
+                found = .true.
+                exit
+            end if
+        end do
+        close(u)
+    end function
+! ------------------------------------------------------------------------------
+    subroutine check_output_array(name, expected)
+        !! Check a scalar output array in the structural VTU.
+        character(*), intent(in) :: name
+            !! Array name.
+        real(real64), intent(in), dimension(:) :: expected
+            !! Expected entries in file order.
+        character(1024) :: line
+        integer :: u, status, i
+        real(real64) :: value
+        logical :: found
+
+        open(newunit=u,file='structural-post-test.vtu', &
+            status='old',iostat=status)
+        call require(status == 0, 'open structural output')
+        found = .false.
+        do
+            read(u,'(a)',iostat=status) line
+            if (status /= 0) exit
+            if (index(line,'Name="'//name//'"') /= 0) then
+                found = .true.
+                exit
+            end if
+        end do
+        call require(found, 'find output array '//name)
+        do i = 1, size(expected)
+            read(u,*,iostat=status) value
+            call require(status == 0, 'read output array '//name)
+            call require(abs(value-expected(i)) < 1d-10, &
+                'compare output array '//name)
+        end do
+        close(u)
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_beam_static()
         !! Check the application static solve against cantilever deflection.

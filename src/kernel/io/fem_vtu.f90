@@ -4,7 +4,8 @@ module fem_vtu
     !! ASCII VTK XML unstructured-grid output.
     use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-    use fem_mesh, only : mesh, nodal_field, nodal_vector_field, cell_point, cell_line, &
+    use fem_mesh, only : mesh, nodal_field, nodal_vector_field, cell_field, &
+        cell_vector_field, cell_point, cell_line, &
         cell_triangle, cell_quadrilateral, cell_tetrahedron, cell_hexahedron, &
         cell_wedge, cell_pyramid, cell_line3, cell_triangle6, &
         cell_quadrilateral8, cell_quadrilateral9, cell_tetrahedron10, &
@@ -45,8 +46,9 @@ contains
         call this%write_with_vectors(filename,data,error,fields)
     end subroutine
 ! ------------------------------------------------------------------------------
-    subroutine write_vtu_with_vectors(this, filename, data, error, fields, vectors, metadata)
-        !! Write scalar fields and vectors with components and magnitudes.
+    subroutine write_vtu_with_vectors(this, filename, data, error, fields, &
+        vectors, metadata, cell_fields, cell_vectors)
+        !! Write point and cell fields; return a diagnostic on invalid input.
         class(vtu_writer), intent(in) :: this
             !! VTU writer.
         character(*), intent(in) :: filename
@@ -61,10 +63,18 @@ contains
             !! Two- or three-component nodal vector fields.
         type(vtu_scalar_metadata), optional, intent(in) :: metadata(:)
             !! Named scalar dataset metadata, such as modal frequencies.
+        type(cell_field), optional, intent(in), dimension(:) :: cell_fields
+            !! Scalar cell fields in mesh cell order.
+        type(cell_vector_field), optional, intent(in), dimension(:) :: &
+            cell_vectors
+            !! Two- or three-component cell vector fields in mesh cell order.
         integer :: unit, ios, close_ios, i, j, k, component
         real(real64) :: value
         character(512) :: iomsg, close_msg
         character(128) :: buffer
+        type(nodal_field), allocatable, dimension(:) :: cell_scalars_check
+        type(nodal_vector_field), allocatable, dimension(:) :: &
+            cell_vectors_check
 
         call validate_output(data, error, fields)
         if (len(error) /= 0) return
@@ -80,7 +90,64 @@ contains
             end do
         end if
         if (present(vectors)) then
-            call validate_vectors(data,vectors,error,fields)
+            call validate_vectors(size(data%node_ids),vectors,error,fields)
+            if (len(error) /= 0) return
+        end if
+        if (present(cell_fields)) then
+            allocate(cell_scalars_check(size(cell_fields)))
+            do i = 1, size(cell_fields)
+                if (.not. allocated(cell_fields(i)%name) .or. &
+                    .not. allocated(cell_fields(i)%values)) then
+                    error = 'VTU cell field name and values must be allocated'
+                    return
+                end if
+                if (len_trim(cell_fields(i)%name) == 0 .or. &
+                    size(cell_fields(i)%values) /= size(data%cell_ids)) then
+                    error = 'Invalid VTU cell field name or dimensions'
+                    return
+                end if
+                if (.not. all(ieee_is_finite(cell_fields(i)%values))) then
+                    error = 'VTU cell field values must be finite'
+                    return
+                end if
+                do j = 1, len(cell_fields(i)%name)
+                    if (iachar(cell_fields(i)%name(j:j)) < 32) then
+                        error = &
+                            'VTU field names cannot contain control characters'
+                        return
+                    end if
+                end do
+                do j = 1, i-1
+                    if (cell_fields(i)%name == cell_fields(j)%name) then
+                        error = 'VTU cell-data names must be unique'
+                        return
+                    end if
+                end do
+                cell_scalars_check(i)%name = cell_fields(i)%name
+            end do
+        end if
+        if (present(cell_vectors)) then
+            allocate(cell_vectors_check(size(cell_vectors)))
+            do i = 1, size(cell_vectors)
+                if (allocated(cell_vectors(i)%name)) &
+                    cell_vectors_check(i)%name = cell_vectors(i)%name
+                if (allocated(cell_vectors(i)%values)) &
+                    cell_vectors_check(i)%values = cell_vectors(i)%values
+            end do
+            if (allocated(cell_scalars_check)) then
+                call validate_vectors( &
+                    size(data%cell_ids), &
+                    cell_vectors_check, &
+                    error, &
+                    cell_scalars_check &
+                )
+            else
+                call validate_vectors( &
+                    size(data%cell_ids), &
+                    cell_vectors_check, &
+                    error &
+                )
+            end if
             if (len(error) /= 0) return
         end if
         if (present(metadata)) then
@@ -203,6 +270,53 @@ contains
             end do
         end if
         call line('</PointData>')
+        if (present(cell_fields) .or. present(cell_vectors)) then
+            call line('<CellData>')
+            if (present(cell_fields)) then
+                do i = 1, size(cell_fields)
+                    call line('<DataArray type="Float64" Name="' // &
+                        xml_escape(cell_fields(i)%name) // '" format="ascii">')
+                    do j = 1, size(cell_fields(i)%values)
+                        call real_value(cell_fields(i)%values(j))
+                    end do
+                    call line('</DataArray>')
+                end do
+            end if
+            if (present(cell_vectors)) then
+                do i = 1, size(cell_vectors)
+                    call line('<DataArray type="Float64" Name="' // &
+                        xml_escape(cell_vectors(i)%name) // &
+                        '" NumberOfComponents="3" format="ascii">')
+                    do j = 1, size(data%cell_ids)
+                        do k = 1, 3
+                            value = 0d0
+                            if (k <= size(cell_vectors(i)%values,1)) &
+                                value = cell_vectors(i)%values(k,j)
+                            call real_value(value)
+                        end do
+                    end do
+                    call line('</DataArray>')
+                    do component = 1, 4
+                        call line('<DataArray type="Float64" Name="' // &
+                            xml_escape(vector_name( &
+                                cell_vectors(i)%name,component)) // &
+                            '" format="ascii">')
+                        do j = 1, size(data%cell_ids)
+                            value = 0d0
+                            if (component == 4) then
+                                value = norm2(cell_vectors(i)%values(:,j))
+                            else if (component <= &
+                                size(cell_vectors(i)%values,1)) then
+                                value = cell_vectors(i)%values(component,j)
+                            end if
+                            call real_value(value)
+                        end do
+                        call line('</DataArray>')
+                    end do
+                end do
+            end if
+            call line('</CellData>')
+        end if
         call line('</Piece>')
         call line('</UnstructuredGrid>')
         call line('</VTKFile>')
@@ -235,10 +349,10 @@ contains
         end subroutine
     end subroutine
 ! ------------------------------------------------------------------------------
-    subroutine validate_vectors(data, vectors, error, fields)
+    subroutine validate_vectors(count, vectors, error, fields)
         !! Validate vector values and all generated point-data names.
-        type(mesh), intent(in) :: data
-            !! Output mesh.
+        integer, intent(in) :: count
+            !! Expected number of point or cell values.
         type(nodal_vector_field), intent(in) :: vectors(:)
             !! Vector fields to validate.
         character(:), allocatable, intent(out) :: error
@@ -258,7 +372,7 @@ contains
             if (len_trim(vectors(i)%name) == 0 .or. &
                 (size(vectors(i)%values,1) /= 2 .and. &
                 size(vectors(i)%values,1) /= 3) .or. &
-                size(vectors(i)%values,2) /= size(data%node_ids)) then
+                size(vectors(i)%values,2) /= count) then
                 error = 'Invalid VTU vector field name or dimensions'
                 return
             end if
@@ -272,7 +386,7 @@ contains
                 error = 'VTU vector field values must be finite'
                 return
             end if
-            do j = 1, size(data%node_ids)
+            do j = 1, count
                 if (.not. ieee_is_finite(norm2(vectors(i)%values(:,j)))) then
                     error = 'VTU vector magnitude is not representable'
                     return

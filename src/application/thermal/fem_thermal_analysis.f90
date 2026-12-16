@@ -15,6 +15,7 @@ module fem_thermal_analysis
     implicit none
     private
     public :: solve_steady_thermal
+    public :: report_thermal_state
 contains
 ! ------------------------------------------------------------------------------
     subroutine solve_steady_thermal(problem, solver, time, temperature, report, &
@@ -110,7 +111,7 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine report_thermal_state(problem, temperature, time, report, error, &
         neumann, robin, boundary_degree, volume_degree, fixed_dofs)
-        !! Recover physical heat flux and conservation data at quadrature points.
+        !! Recover heat flux and conservation data, or return a diagnostic.
         type(thermal_problem), intent(in) :: problem
             !! Thermal mesh, source, field name, and conductivity.
         real(real64), intent(in) :: temperature(:)
@@ -133,6 +134,25 @@ contains
             !! Prescribed DOFs whose thermal reactions are reported.
         integer, allocatable :: reactions(:)
 
+        error = ''
+        if (.not. allocated(problem%source) .or. &
+            .not. allocated(problem%field_name)) then
+            error = 'Thermal source and field name must be allocated'
+            return
+        end if
+        if (len(problem%field_name) == 0) then
+            error = 'Thermal field name must not be empty'
+            return
+        end if
+        if (count([allocated(problem%conductivity), &
+            allocated(problem%tensor),allocated(problem%tensor_3d)]) /= 1) then
+            error = 'Allocate exactly one thermal conductivity model'
+            return
+        end if
+        if (.not. ieee_is_finite(time)) then
+            error = 'Thermal evaluation time must be finite'
+            return
+        end if
         if (present(fixed_dofs)) then
             reactions = fixed_dofs
         else

@@ -3,9 +3,10 @@
 program fem_electrostatic_analysis_tests
     !! Verify constrained 2D and 3D electrostatic workflows and fields.
     use iso_fortran_env, only : real64, int64
-    use fem_application, only : solve_electrostatics
+    use fem_application, only : solve_electrostatics, &
+        average_quadrature_samples, write_electrostatic_vtu
     use fem_kernel, only : mesh, constraint_manager, csr_gmres_solver, &
-        iterative_solver_info, cell_quadrilateral, cell_tetrahedron
+        iterative_solver_info, cell_quadrilateral, cell_tetrahedron, cell_line
     use fem_physics, only : electrostatic_problem, &
         electrostatic_field_report, constant_diffusion_data
     implicit none
@@ -13,7 +14,143 @@ program fem_electrostatic_analysis_tests
     call test_planar_solution()
     call test_spatial_solution_and_all_fixed_case()
     call test_constraint_dimension_error()
+    call test_averaged_output()
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_averaged_output()
+        !! Check weighted averages, validity masks, and exported field data.
+        type(mesh) :: model
+        type(electrostatic_field_report) :: report
+        real(real64), allocatable, dimension(:,:) :: cells, nodes
+        real(real64), allocatable, dimension(:) :: cell_valid, node_valid
+        real(real64) :: samples(1,3)
+        character(:), allocatable :: error
+
+        call make_two_quad_mesh(model)
+        model%cell_ids = [101_int64,102_int64,103_int64]
+        model%cell_types = [cell_quadrilateral,cell_quadrilateral,cell_line]
+        model%offsets = [1,5,9,11]
+        model%connectivity = [1,2,5,4,2,3,6,5,1,2]
+        report%cell_ids = [101_int64,101_int64,102_int64]
+        report%weights = [1d0,1d0,6d0]
+        samples(1,:) = [2d0,4d0,8d0]
+        call average_quadrature_samples( &
+            model, &
+            report%cell_ids, &
+            report%weights, &
+            samples, &
+            cells, &
+            nodes, &
+            cell_valid, &
+            node_valid, &
+            error &
+        )
+        call require(error == '', 'average samples: '//error)
+        call require(all(abs(cells(1,:)-[3d0,8d0,0d0]) < 1d-12), &
+            'quadrature weighted cell averages')
+        call require(all(abs(nodes(1,:)-[3d0,6.75d0,8d0,3d0, &
+            6.75d0,8d0]) < 1d-12), 'measure-weighted nodal averages')
+        call require(all(cell_valid == [1d0,1d0,0d0]), &
+            'boundary cell has invalid recovered data')
+        call require(all(node_valid == 1d0), 'nodal data is valid')
+        allocate(report%electric_field(3,3), &
+            report%electric_displacement(3,3))
+        report%electric_field = 0d0
+        report%electric_field(1,:) = samples(1,:)
+        report%electric_displacement = 2d0*report%electric_field
+        call write_electrostatic_vtu( &
+            'electrostatic-post-test.vtu', &
+            model, &
+            [0d0,0d0,0d0,0d0,0d0,0d0], &
+            report, &
+            error &
+        )
+        call require(error == '', 'write electrostatic output: '//error)
+        call check_output_array('PointData','electric_field_x', &
+            [3d0,6.75d0,8d0,3d0,6.75d0,8d0])
+        call check_output_array('CellData','electric_field_magnitude', &
+            [3d0,8d0,0d0])
+        call check_output_array('CellData','recovered_field_valid', &
+            [1d0,1d0,0d0])
+        report%cell_ids(1) = 999_int64
+        call write_electrostatic_vtu( &
+            'electrostatic-post-test.vtu', &
+            model, &
+            [0d0,0d0,0d0,0d0,0d0,0d0], &
+            report, &
+            error &
+        )
+        call require(len(error) > 0, 'reject unknown sample cell')
+        call check_output_array('CellData','electric_field_magnitude', &
+            [3d0,8d0,0d0])
+        report%cell_ids = [101_int64,101_int64,103_int64]
+        call average_quadrature_samples( &
+            model, &
+            report%cell_ids, &
+            report%weights, &
+            samples, &
+            cells, &
+            nodes, &
+            cell_valid, &
+            node_valid, &
+            error &
+        )
+        call require(len(error) > 0, 'reject mixed-dimensional averages')
+        call require(.not. allocated(cells) .and. .not. allocated(nodes), &
+            'failed averaging leaves outputs unallocated')
+        report%cell_ids = [101_int64,101_int64,102_int64]
+        report%weights(1) = 0d0
+        call average_quadrature_samples( &
+            model, &
+            report%cell_ids, &
+            report%weights, &
+            samples, &
+            cells, &
+            nodes, &
+            cell_valid, &
+            node_valid, &
+            error &
+        )
+        call require(len(error) > 0, 'reject nonpositive sample weights')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine check_output_array(section, name, expected)
+        !! Compare one scalar array in the selected VTU data section.
+        character(*), intent(in) :: section
+            !! PointData or CellData XML section.
+        character(*), intent(in) :: name
+            !! Scalar field name.
+        real(real64), intent(in), dimension(:) :: expected
+            !! Expected entries in file order.
+        character(1024) :: line
+        integer :: u, status, i
+        real(real64) :: value
+        logical :: inside, found
+
+        open(newunit=u,file='electrostatic-post-test.vtu', &
+            status='old',iostat=status)
+        call require(status == 0, 'open electrostatic output')
+        inside = .false.
+        found = .false.
+        do
+            read(u,'(a)',iostat=status) line
+            if (status /= 0) exit
+            if (index(line,'<'//section//'>') /= 0) inside = .true.
+            if (index(line,'</'//section//'>') /= 0) inside = .false.
+            if (inside .and. index(line,'Name="'//name//'"') /= 0) then
+                found = .true.
+                exit
+            end if
+        end do
+        call require(found, 'find output array '//name)
+        do i = 1, size(expected)
+            read(u,*,iostat=status) value
+            call require(status == 0, 'read output array '//name)
+            call require(abs(value-expected(i)) < 1d-12, &
+                'compare output array '//name)
+        end do
+        close(u)
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_planar_solution()
         !! Check a linear 2D potential and its electric field and displacement.

@@ -4,7 +4,8 @@ program fem_mesh_io_tests
     !! Verify mesh reading and field output.
     use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
-    use fem_kernel, only : mesh, nodal_field, nodal_vector_field, mesh_reader, mesh_writer, &
+    use fem_kernel, only : mesh, nodal_field, nodal_vector_field, &
+        cell_field, cell_vector_field, mesh_reader, mesh_writer, &
         gmsh_reader, vtu_writer, csv_writer, cell_triangle, cell_tetrahedron, &
         cell_triangle6, cell_tetrahedron10, cell_wedge, cell_line3, &
         cell_quadrilateral8, cell_quadrilateral9, cell_hexahedron20, &
@@ -58,6 +59,7 @@ program fem_mesh_io_tests
     call require(values_seen >= 1, 'write VTU numeric data')
     deallocate(writer)
     call test_vector_output(data)
+    call test_cell_output(data)
     call test_collection()
 
     allocate(csv_writer :: writer)
@@ -189,6 +191,86 @@ program fem_mesh_io_tests
     call reader%read(trim(fixture), invalid, error)
     call require(len(error) > 0, 'reject elements with unknown entities')
 contains
+    subroutine test_cell_output(model)
+        !! Check cell data and reject invalid cell fields before writing.
+        type(mesh), intent(in) :: model
+            !! Test mesh with two cells.
+        type(vtu_writer) :: vtk
+        type(cell_field) :: scalar(1)
+        type(cell_vector_field) :: vector(1)
+        character(:), allocatable :: message
+        character(1024) :: text
+        integer :: u, status
+        logical :: in_cell_data, saw_scalar, saw_vector
+
+        scalar(1)%name = 'cell&scalar'
+        scalar(1)%values = [10d0,20d0]
+        vector(1)%name = 'cell_vector'
+        vector(1)%values = reshape([3d0,4d0, 5d0,12d0],[2,2])
+        call vtk%write_with_vectors( &
+            'vectors-test.vtu', &
+            model, &
+            message, &
+            cell_fields=scalar, &
+            cell_vectors=vector &
+        )
+        call require(message == '', 'write cell data: '//message)
+        call expect_real_array('cell&amp;scalar',[10d0,20d0],.false.)
+        call expect_real_array( &
+            'cell_vector', &
+            [3d0,4d0,0d0,5d0,12d0,0d0], &
+            .true. &
+        )
+        call expect_real_array('cell_vector_x',[3d0,5d0],.false.)
+        call expect_real_array('cell_vector_y',[4d0,12d0],.false.)
+        call expect_real_array('cell_vector_z',[0d0,0d0],.false.)
+        call expect_real_array('cell_vector_magnitude',[5d0,13d0],.false.)
+        open(newunit=u,file='vectors-test.vtu',status='old',iostat=status)
+        call require(status == 0, 'open cell VTU')
+        in_cell_data = .false.
+        saw_scalar = .false.
+        saw_vector = .false.
+        do
+            read(u,'(a)',iostat=status) text
+            if (status /= 0) exit
+            if (index(text,'<CellData>') /= 0) in_cell_data = .true.
+            if (index(text,'</CellData>') /= 0) in_cell_data = .false.
+            if (in_cell_data .and. index(text,'Name="cell&amp;scalar"') /= 0) &
+                saw_scalar = .true.
+            if (in_cell_data .and. index(text,'Name="cell_vector"') /= 0) &
+                saw_vector = .true.
+        end do
+        close(u)
+        call require(saw_scalar .and. saw_vector, 'arrays belong to CellData')
+        scalar(1)%name = 'cell_vector_magnitude'
+        call vtk%write_with_vectors( &
+            'vectors-test.vtu', &
+            model, &
+            message, &
+            cell_fields=scalar, &
+            cell_vectors=vector &
+        )
+        call require(len(message) > 0, 'reject cell field name collision')
+        call expect_real_array('cell_vector_magnitude',[5d0,13d0],.false.)
+        scalar(1)%name = 'cell_scalar'
+        scalar(1)%values(1) = ieee_value(0d0,ieee_quiet_nan)
+        call vtk%write_with_vectors( &
+            'vectors-test.vtu', &
+            model, &
+            message, &
+            cell_fields=scalar &
+        )
+        call require(len(message) > 0, 'reject nonfinite cell data')
+        vector(1)%values = reshape([1d0,2d0],[2,1])
+        call vtk%write_with_vectors( &
+            'vectors-test.vtu', &
+            model, &
+            message, &
+            cell_vectors=vector &
+        )
+        call require(len(message) > 0, 'reject wrong cell vector count')
+    end subroutine
+! ------------------------------------------------------------------------------
     subroutine test_vector_output(model)
         !! Check multiple vector fields, generated scalars, and validation.
         type(mesh), intent(in) :: model
