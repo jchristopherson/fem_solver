@@ -2,7 +2,7 @@
 ! SPDX-License-Identifier: MIT
 module fem_electrical
     !! Quasistatic electrical conduction and Joule-heating source evaluation.
-    use iso_fortran_env, only : real64
+    use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use linalg_sparse, only : csr_matrix
     use fem_mesh, only : mesh, cell_triangle6, cell_quadrilateral8, &
@@ -17,6 +17,8 @@ module fem_electrical
     private
     public :: electrical_conduction_problem, assemble_electrical_conduction
     public :: compute_joule_heating
+    public :: electrical_field_report
+    public :: report_electrical_fields
 
     type :: electrical_conduction_problem
         !! Data for steady conduction, -div(sigma grad(phi)) = source.
@@ -30,6 +32,22 @@ module fem_electrical
             !! Spatial anisotropic electrical conductivity.
         character(:), allocatable :: field_name
             !! Electric-potential field name matched to boundary conditions.
+    end type
+
+    type :: electrical_field_report
+        !! Physical electrical quantities at volume quadrature points.
+        integer(int64), allocatable, dimension(:) :: cell_ids
+            !! External cell ID for each quadrature point.
+        real(real64), allocatable, dimension(:,:) :: positions
+            !! Physical positions, shape (3, number of samples).
+        real(real64), allocatable, dimension(:) :: weights
+            !! Physical quadrature weights.
+        real(real64), allocatable, dimension(:,:) :: electric_field
+            !! Electric field in V/m, shape (3, number of samples).
+        real(real64), allocatable, dimension(:,:) :: current_density
+            !! Current density in A/m^2, shape (3, number of samples).
+        real(real64), allocatable, dimension(:) :: joule_heating
+            !! Joule heat density in W/m^3.
     end type
 contains
 ! ------------------------------------------------------------------------------
@@ -98,10 +116,8 @@ contains
         type(cell_diffusion_data) :: result
         type(diffusion_report) :: report
         real(real64), allocatable :: integrated(:), measures(:)
-        real(real64) :: conductivity, density, flux(3), tensor(3,3), &
-            solution(3), scale
-        character(:), allocatable :: data_error
-        integer :: cell, i, ncell, degree, dim, stat
+        real(real64) :: density, field(3)
+        integer :: cell, i, ncell, degree, stat
         character(512) :: message
 
         call validate_electrical_problem(problem,error)
@@ -144,59 +160,18 @@ contains
                 error = 'Joule-heating report references an unknown cell'
                 return
             end if
-            flux = report%fluxes(:,i)
-            if (allocated(problem%conductivity)) then
-                call problem%conductivity%evaluate(report%positions(:,i), &
-                    time,cell,report%cell_ids(i),conductivity,data_error)
-                if (.not. allocated(data_error)) then
-                    error = 'Electrical conductivity did not return an error status'
-                    return
-                else if (len(data_error) /= 0) then
-                    error = 'Electrical conductivity evaluation failed: '// &
-                        data_error
-                    return
-                end if
-                if (.not. ieee_is_finite(conductivity) .or. &
-                    conductivity <= 0d0) then
-                    error = 'Electrical conductivity must be finite and positive'
-                    return
-                end if
-                density = dot_product(flux,flux)/conductivity
-            else
-                tensor = 0d0
-                if (allocated(problem%tensor)) then
-                    call problem%tensor%evaluate(report%positions(:,i),time, &
-                        cell,report%cell_ids(i),tensor(:2,:2),data_error)
-                    dim = 2
-                else
-                    call problem%tensor_3d%evaluate(report%positions(:,i), &
-                        time,cell,report%cell_ids(i),tensor,data_error)
-                    dim = 3
-                end if
-                if (.not. allocated(data_error)) then
-                    error = 'Electrical conductivity did not return an error status'
-                    return
-                else if (len(data_error) /= 0) then
-                    error = 'Electrical conductivity evaluation failed: '// &
-                        data_error
-                    return
-                end if
-                tensor(:dim,:dim) = 0.5d0*(tensor(:dim,:dim)+ &
-                    transpose(tensor(:dim,:dim)))
-                scale = maxval(abs(tensor(:dim,:dim)))
-                if (.not. ieee_is_finite(scale) .or. scale <= 0d0) then
-                    error = 'Electrical conductivity tensor is invalid'
-                    return
-                end if
-                call solve_scaled_spd(tensor(:dim,:dim),flux(:dim), &
-                    solution(:dim),error)
-                if (len(error) /= 0) return
-                density = dot_product(flux(:dim),solution(:dim))
-            end if
-            if (.not. ieee_is_finite(density) .or. density < 0d0) then
-                error = 'Joule-heating density is nonfinite or negative'
-                return
-            end if
+            call electrical_point_response( &
+                problem, &
+                report%positions(:,i), &
+                time, &
+                cell, &
+                report%cell_ids(i), &
+                report%fluxes(:,i), &
+                field, &
+                density, &
+                error &
+            )
+            if (len(error) /= 0) return
             integrated(cell) = integrated(cell)+density*report%weights(i)
             measures(cell) = measures(cell)+report%weights(i)
         end do
@@ -214,6 +189,166 @@ contains
             return
         end if
         heating = result
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine report_electrical_fields(problem, potential, time, report, &
+        error, volume_degree)
+        !! Recover electrical quantities at quadrature points or report error.
+        type(electrical_conduction_problem), intent(in) :: problem
+            !! Electrical mesh and conductivity used for the solution.
+        real(real64), intent(in), dimension(:) :: potential
+            !! Finite nodal potential in mesh node order.
+        real(real64), intent(in) :: time
+            !! Finite conductivity evaluation time.
+        type(electrical_field_report), intent(out) :: report
+            !! Recovered samples, empty on failure.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        integer, optional, intent(in) :: volume_degree
+            !! Volume quadrature degree used for recovery.
+        type(electrical_field_report) :: result
+        type(diffusion_report) :: diffusion
+        type(constant_diffusion_data) :: zero_source
+        integer :: degree, i, cell, n
+
+        call validate_electrical_problem(problem,error)
+        if (len(error) /= 0) return
+        call problem%model%validate(error)
+        if (len(error) /= 0) return
+        if (count([allocated(problem%conductivity), &
+            allocated(problem%tensor),allocated(problem%tensor_3d)]) /= 1) then
+            error = 'Allocate exactly one electrical conductivity model'
+            return
+        end if
+        degree = default_volume_degree(problem%model)
+        if (present(volume_degree)) degree = volume_degree
+        zero_source%value = 0d0
+        if (allocated(problem%conductivity)) then
+            call report_diffusion( &
+                problem%model, zero_source, potential, problem%field_name, &
+                time, [integer ::], diffusion, error, &
+                conductivity=problem%conductivity, volume_degree=degree &
+            )
+        else if (allocated(problem%tensor)) then
+            call report_diffusion( &
+                problem%model, zero_source, potential, problem%field_name, &
+                time, [integer ::], diffusion, error, &
+                tensor=problem%tensor, volume_degree=degree &
+            )
+        else
+            call report_diffusion( &
+                problem%model, zero_source, potential, problem%field_name, &
+                time, [integer ::], diffusion, error, &
+                tensor_3d=problem%tensor_3d, volume_degree=degree &
+            )
+        end if
+        if (len(error) /= 0) return
+        n = size(diffusion%weights)
+        result%cell_ids = diffusion%cell_ids
+        result%positions = diffusion%positions
+        result%weights = diffusion%weights
+        result%current_density = diffusion%fluxes
+        allocate(result%electric_field(3,n),result%joule_heating(n))
+        do i = 1, n
+            cell = findloc(problem%model%cell_ids,diffusion%cell_ids(i),dim=1)
+            if (cell == 0) then
+                error = 'Electrical report references an unknown cell'
+                return
+            end if
+            call electrical_point_response( &
+                problem, &
+                diffusion%positions(:,i), &
+                time, &
+                cell, &
+                diffusion%cell_ids(i), &
+                diffusion%fluxes(:,i), &
+                result%electric_field(:,i), &
+                result%joule_heating(i), &
+                error &
+            )
+            if (len(error) /= 0) return
+        end do
+        report = result
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine electrical_point_response(problem, position, time, cell, &
+        cell_id, current, field, density, error)
+        !! Recover E and J dot E from the current and conductivity.
+        type(electrical_conduction_problem), intent(in) :: problem
+            !! Problem containing exactly one conductivity model.
+        real(real64), intent(in) :: position(3)
+            !! Physical quadrature position.
+        real(real64), intent(in) :: time
+            !! Conductivity evaluation time.
+        integer, intent(in) :: cell
+            !! One-based mesh cell index.
+        integer(int64), intent(in) :: cell_id
+            !! External mesh cell ID.
+        real(real64), intent(in) :: current(3)
+            !! Physical current density.
+        real(real64), intent(out) :: field(3)
+            !! Electric field.
+        real(real64), intent(out) :: density
+            !! Joule heat density.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        real(real64) :: conductivity, tensor(3,3), scale
+        character(:), allocatable :: data_error
+        integer :: dim
+
+        field = 0d0
+        density = 0d0
+        if (allocated(problem%conductivity)) then
+            call problem%conductivity%evaluate( &
+                position, time, cell, cell_id, conductivity, data_error &
+            )
+        else if (allocated(problem%tensor)) then
+            tensor = 0d0
+            dim = 2
+            call problem%tensor%evaluate( &
+                position, time, cell, cell_id, tensor(:2,:2), data_error &
+            )
+        else
+            tensor = 0d0
+            dim = 3
+            call problem%tensor_3d%evaluate( &
+                position, time, cell, cell_id, tensor, data_error &
+            )
+        end if
+        if (.not. allocated(data_error)) then
+            error = 'Electrical conductivity did not return an error status'
+            return
+        else if (len(data_error) /= 0) then
+            error = 'Electrical conductivity evaluation failed: '//data_error
+            return
+        end if
+        if (allocated(problem%conductivity)) then
+            if (.not. ieee_is_finite(conductivity) .or. &
+                conductivity <= 0d0) then
+                error = 'Electrical conductivity must be finite and positive'
+                return
+            end if
+            field = current/conductivity
+        else
+            tensor(:dim,:dim) = 0.5d0*(tensor(:dim,:dim)+ &
+                transpose(tensor(:dim,:dim)))
+            scale = maxval(abs(tensor(:dim,:dim)))
+            if (.not. ieee_is_finite(scale) .or. scale <= 0d0) then
+                error = 'Electrical conductivity tensor is invalid'
+                return
+            end if
+            call solve_scaled_spd( &
+                tensor(:dim,:dim), current(:dim), field(:dim), error &
+            )
+            if (len(error) /= 0) return
+        end if
+        density = dot_product(current,field)
+        if (.not. all(ieee_is_finite(field)) .or. &
+            .not. ieee_is_finite(density) .or. density < 0d0) then
+            error = 'Electrical field or Joule-heating density is invalid'
+            return
+        end if
+        error = ''
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine validate_electrical_problem(problem, error)

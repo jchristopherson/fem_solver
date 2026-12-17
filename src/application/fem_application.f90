@@ -7,6 +7,7 @@ module fem_application
     use fem_thermal_analysis
     use fem_post_processing
     use fem_electrostatic_post
+    use fem_electrical_post
     use fem_thermal_post
     use fem_structural_post
 end module
