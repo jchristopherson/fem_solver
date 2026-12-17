@@ -3,18 +3,23 @@
 program fem_structural_analysis_tests
     !! Verify static and modal application workflows for beams and shells.
     use iso_fortran_env, only : real64, int64
-    use linalg_sparse, only : csr_matrix, dense_to_csr
+    use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
+    use linalg_sparse, only : csr_matrix, dense_to_csr, csr_to_dense
     use fem_application, only : solve_beam_static, solve_shell_static, &
         solve_beam_modes, solve_shell_modes, write_structural_vtu, &
         write_structural_modes_vtu, write_beam_vtu, &
         write_structural_fields_vtu, modal_participation_report, &
-        compute_modal_participation, write_modal_participation_csv
+        compute_modal_participation, write_modal_participation_csv, &
+        frequency_damping, frequency_response_report, rayleigh_damping, &
+        modal_damping, hysteretic_damping, solve_modal_frequency_response, &
+        write_frequency_response_csv
     use fem_kernel, only : mesh, constraint_manager, csr_gmres_solver, &
         iterative_solver_info, modal_options, modal_info, cell_line, &
         cell_quadrilateral8
     use fem_physics, only : beam_section, beam_timoshenko, &
         beam_euler_bernoulli, &
         isotropic_elastic_material, beam_end_report, recover_beam_end_results, &
+        assemble_beam_3d, assemble_beam_mass_3d, &
         structural_field_report, recover_shell_fields
     implicit none
 
@@ -25,7 +30,263 @@ program fem_structural_analysis_tests
     call test_structural_output()
     call test_shell_field_output()
     call test_modal_participation()
+    call test_frequency_response()
+    call test_beam_frequency_response()
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_beam_frequency_response()
+        !! Compare a beam modal sweep to its independent single-DOF equation.
+        type(mesh) :: model
+        type(beam_section) :: section
+        type(constraint_manager) :: constraints
+        type(modal_options) :: options
+        type(modal_info) :: info
+        type(modal_participation_report) :: participation
+        type(frequency_damping) :: damping
+        type(frequency_response_report) :: report
+        type(csr_matrix) :: stiffness, mass
+        real(real64), allocatable :: eigenvalues(:), modes(:,:), load(:)
+        real(real64), allocatable :: k(:,:), m(:,:)
+        real(real64) :: frequencies(1), omega
+        complex(real64) :: loads(12,1), expected
+        character(:), allocatable :: error
+
+        call make_beam(model,section)
+        call initialize_fixed_dofs(12,[7,8,10],constraints,error)
+        call require(error == '', 'initialize beam frequency constraints: '// &
+            error)
+        options%count = 2
+        options%basis_size = 3
+        options%shift = -1d0
+        call solve_beam_modes( &
+            model,[section],beam_timoshenko,[1d0],constraints,options, &
+            eigenvalues,modes,info,error,participation &
+        )
+        call require(error == '', 'solve beam response modes: '//error)
+        call assemble_beam_3d( &
+            model,[section],beam_timoshenko,stiffness,load,error &
+        )
+        call require(error == '', 'assemble response beam stiffness: '//error)
+        call assemble_beam_mass_3d( &
+            model,[section],beam_timoshenko,[1d0],mass,error &
+        )
+        call require(error == '', 'assemble response beam mass: '//error)
+        k = csr_to_dense(stiffness)
+        m = csr_to_dense(mass)
+        damping%alpha = 0.3d0
+        damping%beta = 0.002d0
+        omega = 1d0
+        frequencies = [omega/(2d0*acos(-1d0))]
+        loads = cmplx(0d0,0d0,real64)
+        loads(8,1) = cmplx(1d0,0d0,real64)
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,participation%generalized_mass,frequencies, &
+            loads,[8],damping,report,error &
+        )
+        call require(error == '', 'solve beam frequency response: '//error)
+        expected = 1d0/cmplx(k(8,8)-omega**2*m(8,8), &
+            omega*(damping%alpha*m(8,8)+damping%beta*k(8,8)),real64)
+        call require(abs(report%amplitude(1,1)-abs(expected)) < 1d-10 .and. &
+            abs(report%phase(1,1)-atan2(aimag(expected), &
+            real(expected,real64))) < 1d-10, &
+            'beam modal response agrees with direct dynamic stiffness')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_frequency_response()
+        !! Check analytical harmonic responses, CSV data, and invalid inputs.
+        type(frequency_damping) :: damping
+        type(frequency_response_report) :: report, invalid
+        real(real64) :: eigenvalues(1), modes(2,1), masses(1), frequencies(3)
+        real(real64) :: pi, freq, amplitude, phase, scale
+        real(real64) :: two_modes(2,2), two_values(2), two_mass(2)
+        complex(real64) :: loads(2,3), complex_load(2,1), expected
+        integer :: unit, status, dof, i
+        character(512) :: line
+        character(:), allocatable :: error
+
+        pi = acos(-1d0)
+        eigenvalues = [4d0]
+        modes(:,1) = [1d0,0d0]
+        masses = [2d0]
+        frequencies = [0d0,1d0/(2d0*pi),1d0/pi]
+        loads = cmplx(0d0,0d0,real64)
+        loads(1,:) = cmplx(2d0,0d0,real64)
+        damping%model = rayleigh_damping
+        damping%alpha = 0.2d0
+        damping%beta = 0.1d0
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,masses,frequencies,loads,[1,2],damping, &
+            report,error &
+        )
+        call require(error == '', 'solve Rayleigh frequency response: '//error)
+        call require(abs(report%amplitude(1,1)-0.25d0) < 1d-12 .and. &
+            abs(report%phase(1,1)) < 1d-12, 'static response and phase')
+        call require(abs(report%amplitude(1,2)-1d0/sqrt(9.36d0)) &
+            < 1d-12 .and. abs(report%phase(1,2)+atan2(0.6d0,3d0)) &
+            < 1d-12, 'Rayleigh response off resonance')
+        call require(abs(report%amplitude(1,3)-1d0/1.2d0) < 1d-12 .and. &
+            abs(report%phase(1,3)+pi/2d0) < 1d-12, &
+            'Rayleigh response lags by pi/2 at resonance')
+        call require(all(report%amplitude(2,:) == 0d0) .and. &
+            .not. any(report%phase_valid(2,:)), &
+            'zero-response phase is undefined')
+        call write_frequency_response_csv('frequency-response-test.csv', &
+            report,error)
+        call require(error == '', 'write frequency response CSV: '//error)
+        open(newunit=unit,file='frequency-response-test.csv', &
+            status='old',iostat=status)
+        call require(status == 0, 'open frequency response CSV')
+        read(unit,'(a)',iostat=status) line
+        call require(status == 0 .and. &
+            trim(line) == &
+            'frequency_cycles_per_time_unit,dof,amplitude,phase_rad', &
+            'frequency response CSV headers specify frequency and phase units')
+        read(unit,'(a)',iostat=status) line
+        call require(status == 0, 'read frequency response CSV row')
+        read(line,*,iostat=status) freq,dof,amplitude,phase
+        call require(status == 0 .and. freq == 0d0 .and. dof == 1 .and. &
+            abs(amplitude-0.25d0) < 1d-12 .and. phase == 0d0, &
+            'CSV reports the requested DOF amplitude and phase')
+        read(unit,'(a)',iostat=status) line
+        call require(status == 0 .and. line(len_trim(line):len_trim(line)) &
+            == ',', 'CSV leaves undefined phase blank')
+        read(unit,'(a)',iostat=status) line
+        call require(status == 0, 'read second frequency CSV row')
+        read(line,*,iostat=status) freq,dof,amplitude,phase
+        call require(status == 0 .and. dof == 1 .and. &
+            abs(freq-frequencies(2)) < 1d-12 .and. &
+            abs(amplitude-report%amplitude(1,2)) < 1d-12 .and. &
+            abs(phase-report%phase(1,2)) < 1d-12, &
+            'CSV preserves off-resonance frequency, amplitude, and phase')
+        do i = 1, 3
+            read(unit,'(a)',iostat=status) line
+            call require(status == 0, 'read remaining frequency response rows')
+        end do
+        read(unit,'(a)',iostat=status) line
+        call require(status < 0, 'CSV has one row per frequency and DOF')
+        close(unit)
+
+        damping%model = modal_damping
+        damping%alpha = 0d0
+        damping%beta = 0d0
+        damping%ratios = [0.1d0]
+        call solve_modal_frequency_response( &
+            eigenvalues,2d0*modes,4d0*masses,frequencies,loads,[1],damping, &
+            report,error &
+        )
+        call require(error == '', 'solve modal damping response: '//error)
+        call require(abs(report%amplitude(1,3)-1.25d0) < 1d-12 .and. &
+            abs(report%phase(1,3)+pi/2d0) < 1d-12, &
+            'modal ratio and arbitrary mode normalization')
+        deallocate(damping%ratios)
+        damping%model = hysteretic_damping
+        damping%loss_factor = 0.2d0
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,masses,frequencies(2:),loads(:,2:),[1], &
+            damping,report,error &
+        )
+        call require(error == '', 'solve hysteretic response: '//error)
+        call require(abs(report%amplitude(1,2)-1.25d0) < 1d-12 .and. &
+            abs(report%phase(1,2)+pi/2d0) < 1d-12, &
+            'loss factor gives the expected resonance response')
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,masses,frequencies,loads,[1],damping, &
+            report,error &
+        )
+        call require(len(error) > 0 .and. .not. allocated(report%amplitude), &
+            'nonzero hysteretic damping rejects zero frequency')
+
+        scale = 1d0/sqrt(2d0)
+        two_modes = reshape([scale,scale,scale,-scale],[2,2])
+        two_values = [4d0,9d0]
+        two_mass = [1d0,1d0]
+        complex_load(:,1) = [cmplx(1d0,1d0,real64),cmplx(0d0,0d0,real64)]
+        damping%model = modal_damping
+        damping%loss_factor = 0d0
+        damping%ratios = [0.1d0,0.2d0]
+        call solve_modal_frequency_response( &
+            two_values,two_modes,two_mass,frequencies(2:2),complex_load, &
+            [1,2],damping,report,error &
+        )
+        call require(error == '', 'solve multimode response: '//error)
+        expected = 0.5d0*cmplx(1d0,1d0,real64)* &
+            (1d0/cmplx(3d0,0.4d0,real64) + &
+            1d0/cmplx(8d0,1.2d0,real64))
+        call require(abs(report%amplitude(1,1)-abs(expected)) < 1d-12 .and. &
+            abs(report%phase(1,1)-atan2(aimag(expected), &
+            real(expected,real64))) < 1d-12, &
+            'complex excitation and per-mode damping combine correctly')
+
+        damping%model = rayleigh_damping
+        deallocate(damping%ratios)
+        damping%alpha = 0.5d0
+        call solve_modal_frequency_response( &
+            [0d0],modes,masses,frequencies(2:2),loads(:,2:2),[1], &
+            damping,report,error &
+        )
+        call require(error == '', 'solve rigid-mode response: '//error)
+        call require(abs(report%amplitude(1,1)-1d0/sqrt(1.25d0)) < 1d-12 &
+            .and. abs(report%phase(1,1)-atan2(-0.5d0,-1d0)) < 1d-12, &
+            'rigid mode responds to inertia and mass-proportional damping')
+        damping%alpha = 0d0
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,masses,frequencies,loads,[1],damping, &
+            report,error &
+        )
+        call require(len(error) > 0 .and. .not. allocated(report%amplitude), &
+            'undamped resonance returns no partial response')
+        damping%alpha = -1d0
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,masses,frequencies(:2),loads(:,:2),[1], &
+            damping,report,error &
+        )
+        call require(len(error) > 0, 'reject negative Rayleigh damping')
+        damping%alpha = 0d0
+        damping%loss_factor = 0.1d0
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,masses,frequencies(:2),loads(:,:2),[1], &
+            damping,report,error &
+        )
+        call require(len(error) > 0, 'reject combined damping models')
+        damping%loss_factor = 0d0
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,[0d0],frequencies(:2),loads(:,:2),[1], &
+            damping,report,error &
+        )
+        call require(len(error) > 0, 'reject zero generalized modal mass')
+        call solve_modal_frequency_response( &
+            [-1d0],modes,masses,frequencies(:2),loads(:,:2),[1], &
+            damping,report,error &
+        )
+        call require(len(error) > 0, 'reject unstable negative eigenvalues')
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,masses,frequencies(:2),loads(:,:1),[1], &
+            damping,report,error &
+        )
+        call require(len(error) > 0, 'reject load and frequency mismatch')
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,masses,frequencies(:2),loads(:,:2),[1,1], &
+            damping,report,error &
+        )
+        call require(len(error) > 0, 'reject duplicate requested DOFs')
+        frequencies(1) = ieee_value(0d0,ieee_quiet_nan)
+        call solve_modal_frequency_response( &
+            eigenvalues,modes,masses,frequencies(:2),loads(:,:2),[1], &
+            damping,report,error &
+        )
+        call require(len(error) > 0, 'reject nonfinite frequency')
+        call write_frequency_response_csv('frequency-response-test.csv', &
+            invalid,error)
+        call require(len(error) > 0, 'reject incomplete frequency report')
+        open(newunit=unit,file='frequency-response-test.csv', &
+            status='old',iostat=status)
+        call require(status == 0, 'open preserved frequency response CSV')
+        read(unit,'(a)',iostat=status) line
+        call require(status == 0 .and. &
+            index(line,'frequency_cycles_per_time_unit') == 1, &
+            'invalid output does not replace existing CSV')
+        close(unit)
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_modal_participation()
         !! Check full-mass participation, scaling, CSV, VTU, and error paths.

@@ -12,11 +12,14 @@ module fem_structural_post
     use fem_post_processing, only : average_quadrature_samples
     use fem_modal_participation, only : modal_participation_report, &
         validate_modal_participation
+    use fem_frequency_response, only : frequency_response_report, &
+        validate_frequency_response
     implicit none
     private
     public :: write_structural_vtu
     public :: write_structural_modes_vtu
     public :: write_modal_participation_csv
+    public :: write_frequency_response_csv
     public :: write_beam_vtu
     public :: write_structural_fields_vtu
     public :: compute_structural_measures
@@ -565,6 +568,51 @@ contains
             error = 'Cannot write modal CSV file: '//trim(iomsg)
         else if (close_ios /= 0) then
             error = 'Cannot close modal CSV file: '//trim(close_msg)
+        end if
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine write_frequency_response_csv(filename, report, error)
+        !! Write one row per requested DOF and frequency, or report failure.
+        !! Zero-amplitude rows have an empty phase because it is undefined.
+        !! The existing file is replaced only after input validation.
+        character(*), intent(in) :: filename
+            !! CSV output path.
+        type(frequency_response_report), intent(in) :: report
+            !! Validated frequency response amplitudes and phases.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        integer :: unit, ios, close_ios, i, j
+        character(512) :: iomsg, close_msg
+
+        call validate_frequency_response(report,error)
+        if (len(error) /= 0) return
+        open(newunit=unit,file=filename,status='replace',action='write', &
+            iostat=ios,iomsg=iomsg)
+        if (ios /= 0) then
+            error = 'Cannot open frequency response CSV: '//trim(iomsg)
+            return
+        end if
+        write(unit,'(a)',iostat=ios,iomsg=iomsg) &
+            'frequency_cycles_per_time_unit,dof,amplitude,phase_rad'
+        do j = 1, size(report%frequencies)
+            if (ios /= 0) exit
+            do i = 1, size(report%dofs)
+                if (ios /= 0) exit
+                write(unit,'(es24.16e3,",",i0,",",es24.16e3,",")', &
+                    advance='no',iostat=ios,iomsg=iomsg) &
+                    report%frequencies(j),report%dofs(i), &
+                    report%amplitude(i,j)
+                if (ios == 0 .and. report%phase_valid(i,j)) &
+                    write(unit,'(es24.16e3)',advance='no', &
+                        iostat=ios,iomsg=iomsg) report%phase(i,j)
+                if (ios == 0) write(unit,'(a)',iostat=ios,iomsg=iomsg) ''
+            end do
+        end do
+        close(unit,iostat=close_ios,iomsg=close_msg)
+        if (ios /= 0) then
+            error = 'Cannot write frequency response CSV: '//trim(iomsg)
+        else if (close_ios /= 0) then
+            error = 'Cannot close frequency response CSV: '//trim(close_msg)
         end if
     end subroutine
 ! ------------------------------------------------------------------------------

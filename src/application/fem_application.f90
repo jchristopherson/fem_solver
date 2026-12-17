@@ -3,6 +3,7 @@ module fem_application
     use fem_linear_analysis
     use fem_electrostatic_analysis
     use fem_modal_participation
+    use fem_frequency_response
     use fem_structural_analysis
     use fem_beam_shell_analysis
     use fem_thermal_analysis

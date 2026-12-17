@@ -16,7 +16,9 @@ constraint offset without invoking the solver.
 
 `solve_electrostatics` assembles and solves
 
-$$-\nabla\cdot(\epsilon\nabla\phi)=\rho_f,$$
+$$
+-\nabla\cdot(\epsilon\nabla\phi)=\rho_f,
+$$
 
 then returns nodal potential and electric-field and electric-displacement
 samples at volume quadrature points. The dielectric permittivity is absolute
@@ -57,8 +59,8 @@ gauge.
 
 With SI units, use kelvin for temperature, W/(m K) for conductivity, W/m^3
 for volumetric sources, and W/m^2 for reported heat flux. Neumann input uses
-the weak-form natural term \(n\cdot K\nabla T\); `diffusion_report%fluxes`
-returns physical heat flux \(-K\nabla T\).
+the weak-form natural term $n\cdot K\nabla T$; `diffusion_report%fluxes`
+returns physical heat flux $-K\nabla T$.
 
 `report_thermal_state` recovers the flux report independently of the solve.
 `write_thermal_vtu` exports nodal temperature and heat-flux averages at nodes
@@ -73,8 +75,8 @@ Joule-heating transfer.
 
 ## Electrical conduction
 
-`report_electrical_fields` recovers electric field \(-\nabla\phi\), current
-density, and Joule heat density \(J\cdot E\) at volume quadrature points.
+`report_electrical_fields` recovers electric field $-\nabla\phi$, current
+density, and Joule heat density $J\cdot E$ at volume quadrature points.
 It accepts scalar, planar-tensor, and spatial-tensor conductivity models.
 The report includes cell IDs, physical positions, and quadrature weights.
 With SI units these quantities are V/m, A/m^2, and W/m^3, respectively.
@@ -122,11 +124,11 @@ For other structural models, `compute_modal_participation` accepts the full
 assembled mass matrix, full mode vectors, nodal DOFs per node, and the number
 of translations (one to three). Translations occupy the first DOF slots.
 
-For direction \(d\), the influence vector \(r_d\) has unit translation at
+For direction $d$, the influence vector $r_d$ has unit translation at
 every node, including constrained nodes, and zero rotational components. For
-mode \(\phi_i\), the generalized mass is \(\phi_i^T M\phi_i\), the effective
-mass is \((\phi_i^T M r_d)^2/(\phi_i^T M\phi_i)\), and its ratio is effective
-mass divided by \(r_d^T M r_d\). The full consistent mass matrix is used,
+mode $\phi_i$, the generalized mass is $\phi_i^T M\phi_i$, the effective
+mass is $(\phi_i^T M r_d)^2/(\phi_i^T M\phi_i)$, and its ratio is effective
+mass divided by $r_d^T M r_d$. The full consistent mass matrix is used,
 including translational-rotational coupling. Modes must be expanded using
 homogeneous constraints, but need not be mass-normalized. Masses use the
 model's mass units.
@@ -159,6 +161,68 @@ call write_structural_modes_vtu('modes.vtu', model, modes, eigenvalues, 6, &
 if (len(error) /= 0) error stop error
 call write_modal_participation_csv('modes.csv', eigenvalues, participation, &
     error)
+if (len(error) /= 0) error stop error
+```
+
+### Structural frequency response
+
+`solve_modal_frequency_response` computes steady-state displacement and
+rotation responses at requested one-based global DOF indices using modal
+superposition. It accepts full mode vectors, their eigenvalues and generalized
+masses, an array of requested frequencies, and complex nodal force and moment
+phasors `loads(number_of_dofs,number_of_frequencies)`. This permits different
+load amplitudes and phases at each frequency. The modes and eigenvalues from
+the structural modal workflows may be used directly; their generalized masses
+are one, or can be taken from `modal_participation_report%generalized_mass`.
+The routine also accepts differently scaled, mass-orthogonal modes when their
+actual generalized masses are supplied.
+
+Select one `frequency_damping` model:
+
+- `rayleigh_damping`: `alpha` and `beta` define $C=\alpha M+\beta K$;
+  their units are inverse model time and model time, respectively.
+- `modal_damping`: allocate `ratios` with one dimensionless damping ratio or
+  one ratio per mode.
+- `hysteretic_damping`: dimensionless `loss_factor` gives modal complex
+  stiffness $(1+i\eta)K$. Nonzero loss factor requires positive frequencies;
+  zero frequency is not treated as a static hysteretic solution.
+
+For modal generalized mass $m_i$, the response uses denominator
+$m_i[\lambda_i-\omega^2+i\omega(\alpha+\beta\lambda_i)]$ for Rayleigh
+damping, replacing the imaginary term by $2i\zeta_i\sqrt{\lambda_i}\omega$
+for modal damping or $i\eta\lambda_i$ for hysteretic damping. An undamped
+singular mode at a requested frequency is reported as an error. Negative
+eigenvalues are not supported.
+
+Frequencies are **cycles per model time unit** (Hz when time is measured in
+seconds); $\omega=2\pi f$. With the convention
+$F(t)=\operatorname{Re}(\hat F e^{i\omega t})$, the returned phase is the
+signed argument of the response phasor in **radians**, relative to the common
+cosine time reference; negative phase is a lag. Response amplitudes use the
+model's displacement or rotation units for each requested DOF. A zero
+amplitude has undefined phase (`phase_valid` is false). The routine reports
+perturbations about the modal equilibrium; it does not add prescribed offsets.
+
+`write_frequency_response_csv` writes one row per frequency and requested DOF,
+with columns `frequency_cycles_per_time_unit`, `dof`, `amplitude`, and
+`phase_rad`. Undefined phases are empty. A truncated mode set omits the
+contribution of unselected modes; there is no static correction. Only harmonic
+nodal forces and moments are supported, not base excitation, nonproportional
+or spatially varying damping, or direct frequency-domain solves.
+
+For example, after computing modes and their participation report:
+
+```fortran
+type(frequency_damping) :: damping
+type(frequency_response_report) :: response
+! loads is complex, with one column per entry of frequencies.
+damping%model = modal_damping
+damping%ratios = [0.02d0]
+call solve_modal_frequency_response(eigenvalues, modes, &
+    participation%generalized_mass, frequencies, loads, requested_dofs, &
+    damping, response, error)
+if (len(error) /= 0) error stop error
+call write_frequency_response_csv('response.csv', response, error)
 if (len(error) /= 0) error stop error
 ```
 
