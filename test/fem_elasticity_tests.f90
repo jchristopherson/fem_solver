@@ -12,7 +12,10 @@ program fem_elasticity_tests
         collect_dirichlet_dofs, apply_dirichlet_dofs, csr_gmres_solver, &
         iterative_solver_info, gmsh_reader, collect_physical_group
     use fem_physics, only : isotropic_elastic_material, plane_stress, &
-        plane_strain, assemble_elasticity_2d
+        plane_strain, assemble_elasticity_2d, structural_field_report, &
+        recover_solid_fields
+    use fem_application, only : write_structural_fields_vtu, &
+        compute_structural_measures
     implicit none
 
     call test_element_energy()
@@ -21,7 +24,153 @@ program fem_elasticity_tests
     call test_loads_and_errors()
     call test_quadratic_traction()
     call test_imported_materials()
+    call test_structural_field_recovery()
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_structural_field_recovery()
+        !! Check analytical plane-strain and plane-stress field recovery.
+        type(mesh) :: model
+        type(isotropic_elastic_material) :: material(1)
+        type(structural_field_report) :: report
+        real(real64), allocatable, dimension(:) :: state
+        real(real64), allocatable, dimension(:,:) :: measures
+        real(real64) :: expected(6)
+        real(real64) :: tensors(12,1)
+        character(:), allocatable :: error
+
+        call square_mesh(model)
+        material(1)%young = 100d0
+        material(1)%poisson = 0.25d0
+        allocate(state(2*size(model%node_ids)))
+        state(1::2) = 0.01d0*model%coordinates(1,:) + &
+            0.02d0*model%coordinates(2,:)
+        state(2::2) = 0d0
+        call recover_solid_fields( &
+            model, &
+            material, &
+            2, &
+            plane_strain, &
+            state, &
+            0d0, &
+            report, &
+            error, &
+            thickness=2d0 &
+        )
+        call require(error == '', 'recover planar strain fields: '//error)
+        expected = [1.2d0,0.4d0,0.4d0,0.8d0,0d0,0d0]
+        call require(maxval(abs(report%stress-spread(expected,2, &
+            size(report%weights)))) < 1d-11, 'plane-strain stress components')
+        expected = [0.01d0,0d0,0d0,0.02d0,0d0,0d0]
+        call require(maxval(abs(report%strain-spread(expected,2, &
+            size(report%weights)))) < 1d-11, 'engineering strain components')
+        tensors(:6,1) = report%stress(:,1)
+        tensors(7:,1) = report%strain(:,1)
+        call compute_structural_measures(tensors,measures,error)
+        call require(error == '', 'compute structural measures: '//error)
+        call require(abs(measures(19,1)-1.6d0) < 1d-11, &
+            'direct von Mises calculation')
+        call compute_structural_measures(tensors(:11,:),measures,error)
+        call require(len(error) > 0 .and. .not. allocated(measures), &
+            'reject invalid structural tensor dimensions')
+        call write_structural_fields_vtu( &
+            'solid-post-test.vtu', &
+            model, &
+            state, &
+            2, &
+            report, &
+            error &
+        )
+        call require(error == '', 'write structural fields: '//error)
+        call check_output_scalar('PointData','stress_von_mises',1.6d0)
+        call check_output_scalar('PointData','stress_principal_1', &
+            0.8d0+sqrt(0.8d0))
+        call check_output_scalar('PointData','stress_principal_2',0.4d0)
+        call check_output_scalar('PointData','strain_principal_1', &
+            (0.01d0+sqrt(0.0005d0))/2d0)
+        call check_output_scalar('CellData','stress_xx',1.2d0)
+        call check_cell_validity()
+        call recover_solid_fields( &
+            model, &
+            material, &
+            2, &
+            plane_stress, &
+            state, &
+            0d0, &
+            report, &
+            error &
+        )
+        call require(error == '', 'recover planar stress fields: '//error)
+        call require(maxval(abs(report%stress(3,:))) < 1d-11, &
+            'plane stress has zero out-of-plane normal stress')
+        call require(maxval(abs(report%strain(3,:)+1d0/300d0)) < 1d-11, &
+            'plane stress recovers out-of-plane strain')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine check_cell_validity()
+        !! Check volume and boundary cell recovery masks in output order.
+        character(1024) :: line
+        integer :: u, status, i
+        real(real64) :: value, expected(5)
+        logical :: inside, found
+
+        expected = [1d0,1d0,0d0,0d0,0d0]
+        open(newunit=u,file='solid-post-test.vtu',status='old',iostat=status)
+        call require(status == 0, 'open structural cell output')
+        inside = .false.
+        found = .false.
+        do
+            read(u,'(a)',iostat=status) line
+            if (status /= 0) exit
+            if (index(line,'<CellData>') /= 0) inside = .true.
+            if (inside .and. &
+                index(line,'Name="recovered_field_valid"') /= 0) then
+                found = .true.
+                exit
+            end if
+        end do
+        call require(found, 'find structural cell validity')
+        do i = 1, size(expected)
+            read(u,*,iostat=status) value
+            call require(status == 0, 'read structural cell validity')
+            call require(value == expected(i), 'check structural cell validity')
+        end do
+        close(u)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine check_output_scalar(section, name, expected)
+        !! Check the first scalar entry in a named VTU section.
+        character(*), intent(in) :: section
+            !! VTU data section.
+        character(*), intent(in) :: name
+            !! Array name.
+        real(real64), intent(in) :: expected
+            !! Expected scalar value.
+        character(1024) :: line
+        integer :: u, status
+        real(real64) :: value
+        logical :: inside, found
+
+        open(newunit=u,file='solid-post-test.vtu',status='old',iostat=status)
+        call require(status == 0, 'open structural field output')
+        inside = .false.
+        found = .false.
+        do
+            read(u,'(a)',iostat=status) line
+            if (status /= 0) exit
+            if (index(line,'<'//section//'>') /= 0) inside = .true.
+            if (index(line,'</'//section//'>') /= 0) inside = .false.
+            if (inside .and. index(line,'Name="'//name//'"') /= 0) then
+                found = .true.
+                exit
+            end if
+        end do
+        call require(found, 'find structural output '//name)
+        read(u,*,iostat=status) value
+        call require(status == 0, 'read structural output '//name)
+        call require(abs(value-expected) < 1d-10, &
+            'compare structural output '//name)
+        close(u)
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_element_energy()
         !! Check affine strain energy and rigid modes for each planar element.

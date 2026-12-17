@@ -9,6 +9,7 @@ set(FEM_PHYSICS_ELASTICITY_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_finite_strain_material.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_hyperelastic_material.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_elasticity.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/fem_structural_fields.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_elasticity_3d.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_finite_strain_problem.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_mixed_hyperelastic.f90

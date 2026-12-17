@@ -38,12 +38,14 @@ program fem_shell_tests
         generalized_alpha_options, generalized_alpha_info, nonlinear_ok, &
         integrate_generalized_alpha, integrate_bdf_dynamics
     use fem_physics, only : assemble_shell_3d, assemble_shell_mass_3d, &
-        isotropic_elastic_material, structural_dynamic_problem
+        isotropic_elastic_material, structural_dynamic_problem, &
+        structural_field_report, recover_shell_fields
     use shell_test_loads, only : shell_ramp_load
     implicit none
     type(mesh) :: model
     type(isotropic_elastic_material) :: material
     type(csr_matrix) :: matrix
+    type(structural_field_report) :: recovered
     class(reference_element), allocatable :: element
     real(real64), allocatable :: nodes(:,:), rhs(:), dense(:,:)
     real(real64) :: directors(3,8), state(48), expected, h, angle, radius
@@ -114,6 +116,57 @@ program fem_shell_tests
     expected = 4d0*h**3*material%young/(12d0*(1d0-material%poisson**2))
     call require(abs(dot_product(state,matmul(dense,state))-expected) < 1d-9, &
         'constant bending strain energy')
+    call recover_shell_fields( &
+        model, &
+        directors, &
+        [h], &
+        [material], &
+        state, &
+        1, &
+        recovered, &
+        error &
+    )
+    call require(error == '', 'recover top shell fields: '//error)
+    call require(maxval(abs(recovered%strain(1,:)+h/2d0)) < 1d-10, &
+        'top shell bending strain')
+    call require(maxval(abs(recovered%stress(1,:)+ &
+        h*material%young/(2d0*(1d0-material%poisson**2)))) < 1d-9, &
+        'top shell bending stress')
+    call require(maxval(abs(recovered%stress(3,:))) < 1d-10, &
+        'shell director-normal stress vanishes')
+    call recover_shell_fields( &
+        model, &
+        directors, &
+        [h], &
+        [material], &
+        state, &
+        -1, &
+        recovered, &
+        error &
+    )
+    call require(error == '', 'recover bottom shell fields: '//error)
+    call require(maxval(abs(recovered%strain(1,:)-h/2d0)) < 1d-10, &
+        'bottom shell bending strain has opposite sign')
+    state = 0d0
+    do i = 1, 8
+        state(6*i-5:6*i-4) = 0.01d0*model%coordinates(:2,i)
+    end do
+    call recover_shell_fields( &
+        model, &
+        directors, &
+        [h], &
+        [material], &
+        state, &
+        0, &
+        recovered, &
+        error, &
+        temperature_nodes=spread(30d0,1,8) &
+    )
+    call require(error == '', 'recover shell thermal expansion: '//error)
+    call require(maxval(abs(recovered%stress)) < 1d-9, &
+        'free thermal expansion has zero shell stress')
+    call require(maxval(abs(recovered%strain(3,:)-0.01d0)) < 1d-10, &
+        'shell thermal normal strain is included')
     call test_thermal(model,directors,h,material)
     call test_distorted_shear(model,directors,h,material,nodes)
     call test_invalid(model,directors,h,material)

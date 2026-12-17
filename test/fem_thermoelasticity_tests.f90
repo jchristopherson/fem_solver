@@ -47,7 +47,8 @@ program fem_thermoelasticity_tests
     use fem_physics, only : isotropic_elastic_material, &
         anisotropic_elastic_material, assemble_elasticity_2d, &
         assemble_elasticity_3d, plane_stress, plane_strain, &
-        assemble_elasticity_mass, constant_diffusion_data
+        assemble_elasticity_mass, constant_diffusion_data, &
+        structural_field_report, recover_solid_fields
     use test_temperatures, only : affine_temperature
     implicit none
 
@@ -118,6 +119,7 @@ contains
         type(anisotropic_elastic_material) :: material(1)
         type(isotropic_elastic_material) :: isotropic(1)
         type(affine_temperature) :: callback
+        type(structural_field_report) :: recovered
         real(real64), allocatable :: rhs(:), rhs2(:), u(:), dense(:,:)
         real(real64) :: ex, ey, delta, x, y
         integer :: i, mode
@@ -154,6 +156,24 @@ contains
             end do
             call require(maxval(abs(matmul(dense,u)-rhs)) < 1d-11, &
                 'planar free thermal expansion')
+            call recover_solid_fields( &
+                model, &
+                material, &
+                2, &
+                mode, &
+                u, &
+                0d0, &
+                recovered, &
+                error, &
+                temperature_nodes=[302d0,302d0,302d0,302d0] &
+            )
+            call require(error == '', 'recover planar thermal stress: '//error)
+            call require(maxval(abs(recovered%stress([1,2,4],:))) < 1d-11, &
+                'planar thermal solution has zero in-plane stress')
+            if (mode == plane_stress) then
+                call require(maxval(abs(recovered%stress)) < 1d-11, &
+                    'plane stress recovers zero out-of-plane stresses')
+            end if
         end do
         call assemble_elasticity_2d(model,material,plane_stress,1d0, &
             [0d0,0d0],'u',0d0,matrix,rhs,error, &
@@ -196,6 +216,20 @@ contains
         call require(abs(dot_product(u,matmul(dense,u))-10d0/ &
             (1d0-isotropic(1)%poisson**2)) < 1d-10, &
             'plane stress remains accurate near incompressibility')
+        call recover_solid_fields( &
+            model, &
+            isotropic, &
+            2, &
+            plane_stress, &
+            u, &
+            0d0, &
+            recovered, &
+            error &
+        )
+        call require(error == '', 'recover near-incompressible plane stress')
+        call require(maxval(abs(recovered%stress(1,:)-10d0/ &
+            (1d0-isotropic(1)%poisson**2))) < 1d-10, &
+            'near-incompressible plane stress recovery is accurate')
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_solid_elements()
@@ -207,6 +241,7 @@ contains
         type(anisotropic_elastic_material) :: material(1)
         type(isotropic_elastic_material) :: isotropic(1)
         type(affine_temperature) :: callback
+        type(structural_field_report) :: recovered
         class(reference_element), allocatable :: element
         real(real64), allocatable :: points(:,:), dense(:,:), rhs(:), rhs2(:)
         real(real64), allocatable :: u(:), temperatures(:)
@@ -254,6 +289,24 @@ contains
                 0.03d0*points(3,:)
             call require(abs(dot_product(u,matmul(dense,u))-volume*expected) &
                 < 1d-10, 'solid anisotropic affine energy')
+            call recover_solid_fields( &
+                model, &
+                material, &
+                3, &
+                plane_strain, &
+                u, &
+                0d0, &
+                recovered, &
+                error &
+            )
+            call require(error == '', 'recover anisotropic solid: '//error)
+            call require(maxval(abs(recovered%strain- &
+                spread(strain,2,size(recovered%weights)))) < 1d-10, &
+                'recover affine three-dimensional strains')
+            call require(maxval(abs(recovered%stress- &
+                spread(matmul(material(1)%stiffness,strain),2, &
+                size(recovered%weights)))) < 1d-10, &
+                'recover anisotropic three-dimensional stresses')
             u(1::3) = 1d0-points(2,:)
             u(2::3) = 2d0+points(1,:)-points(3,:)
             u(3::3) = 3d0+points(2,:)
@@ -275,6 +328,20 @@ contains
             end do
             call require(maxval(abs(matmul(csr_to_dense(matrix),u)-rhs)) &
                 < 1d-10, 'solid anisotropic free thermal expansion')
+            call recover_solid_fields( &
+                model, &
+                material, &
+                3, &
+                plane_strain, &
+                u, &
+                0d0, &
+                recovered, &
+                error, &
+                temperature_nodes=temperatures &
+            )
+            call require(error == '', 'recover solid thermal stress: '//error)
+            call require(maxval(abs(recovered%stress)) < 1d-10, &
+                'free thermal expansion has zero recovered solid stress')
             temperatures = 300d0+2d0*points(1,:)
             call assemble_elasticity_3d(model,material,[0d0,0d0,0d0], &
                 'u',0d0,matrix,rhs,error,temperature_nodes=temperatures)
@@ -288,6 +355,20 @@ contains
                 'u',0d0,other,rhs2,error,temperature_function=callback)
             call require(index(error,'Requested') > 0 .and. &
                 .not. allocated(rhs2), 'solid callback failure propagates')
+            call recover_solid_fields( &
+                model, &
+                material, &
+                3, &
+                plane_strain, &
+                u, &
+                0d0, &
+                recovered, &
+                error, &
+                temperature_function=callback &
+            )
+            call require(index(error,'Requested') > 0 .and. &
+                .not. allocated(recovered%stress), &
+                'solid recovery propagates temperature callback errors')
             callback%fail = .false.
             isotropic(1)%young = 10d0
             isotropic(1)%poisson = 0.25d0

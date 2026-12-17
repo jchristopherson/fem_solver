@@ -11,6 +11,8 @@ module fem_beam
     private
     public :: beam_section, beam_timoshenko, beam_euler_bernoulli
     public :: assemble_beam_3d, assemble_beam_mass_3d
+    public :: beam_end_report
+    public :: recover_beam_end_results
 
     integer, parameter :: beam_timoshenko = 1
         !! Shear-deformable Timoshenko beam.
@@ -42,6 +44,18 @@ module fem_beam
         real(real64) :: reference_temperature = 0d0
             !! Stress-free reference temperature.
     end type
+
+    type :: beam_end_report
+        !! Element-local section actions and kinematic strains at beam ends.
+        real(real64), allocatable, dimension(:,:,:) :: actions
+            !! [N, Vy, Vz, T, My, Mz] by end and mesh cell.
+        real(real64), allocatable, dimension(:,:,:) :: strains
+            !! [axial, shear-y, shear-z, twist, curvature-y, curvature-z].
+        real(real64), allocatable, dimension(:,:,:) :: axes
+            !! Global-to-local rotation, shape (3,3,number of cells).
+        logical, allocatable, dimension(:) :: valid
+            !! True for two-node beam cells; false for point cells.
+    end type
 contains
 ! ------------------------------------------------------------------------------
     subroutine assemble_beam_3d(model, sections, formulation, matrix, rhs, &
@@ -72,6 +86,50 @@ contains
             temperature_gradients=temperature_gradients)
     end subroutine
 ! ------------------------------------------------------------------------------
+    subroutine recover_beam_end_results(model, sections, formulation, state, &
+        report, error, thermal_resultants, temperature_nodes, &
+        temperature_gradients)
+        !! Recover element-local end actions and kinematic generalized strains.
+        !! Actions are element-equivalent section actions, including thermal
+        !! loads, and need not equal pointwise stresses for varying temperature.
+        !! On failure report arrays are unallocated and error is nonempty.
+        type(mesh), intent(in) :: model
+            !! Spatial mesh of two-node beams and optional point cells.
+        type(beam_section), intent(in), dimension(:) :: sections
+            !! One section or one per mesh cell.
+        integer, intent(in) :: formulation
+            !! beam_timoshenko or beam_euler_bernoulli.
+        real(real64), intent(in), dimension(:) :: state
+            !! Six interleaved translations and rotations per mesh node.
+        type(beam_end_report), intent(out) :: report
+            !! Local end quantities and axes in mesh cell order.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        real(real64), optional, intent(in), dimension(:,:) :: thermal_resultants
+            !! Local thermal section resultants, uniform or per cell.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
+            !! Nodal beam-axis temperatures.
+        real(real64), optional, intent(in), dimension(:,:) :: &
+            temperature_gradients
+            !! Cartesian nodal temperature gradients.
+        type(csr_matrix) :: matrix
+        real(real64), allocatable, dimension(:) :: rhs
+
+        call assemble_beam_system( &
+            model, &
+            sections, &
+            formulation, &
+            matrix, &
+            rhs, &
+            error, &
+            thermal_resultants=thermal_resultants, &
+            temperature_nodes=temperature_nodes, &
+            temperature_gradients=temperature_gradients, &
+            state=state, &
+            recovery=report &
+        )
+    end subroutine
+! ------------------------------------------------------------------------------
     subroutine assemble_beam_mass_3d(model, sections, formulation, density, &
         matrix, error)
         !! Assemble reference translational and rotary consistent beam mass.
@@ -94,7 +152,8 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_beam_system(model, sections, formulation, matrix, rhs, &
-        error, thermal_resultants, density, temperature_nodes, temperature_gradients)
+        error, thermal_resultants, density, temperature_nodes, &
+        temperature_gradients, state, recovery)
         !! Assemble stiffness or consistent mass through common beam geometry.
         type(mesh), intent(in) :: model
             !! Spatial mesh of two-node lines and optional point cells.
@@ -116,6 +175,10 @@ contains
             !! Nodal beam-axis temperatures.
         real(real64), optional, intent(in) :: temperature_gradients(:,:)
             !! Cartesian nodal temperature gradients.
+        real(real64), optional, intent(in), dimension(:) :: state
+            !! Full beam state for end-result recovery.
+        type(beam_end_report), optional, intent(out) :: recovery
+            !! Element-local end quantities, unallocated on failure.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         integer, allocatable :: dofs(:)
@@ -124,14 +187,38 @@ contains
         real(real64) :: global_matrix(12,12), local_rhs(12), global_rhs(12)
         real(real64) :: direction(3), transverse(3), length, magnitude
         real(real64) :: ea, gj, eiy, eiz, factor_y, factor_z, thermal(4)
+        real(real64) :: local_state(12), end_forces(12)
         integer :: i, cell, section_index, thermal_index, ncell, first, nodes(2)
         integer :: nbeam, stat, density_index
         character(512) :: message
+        type(beam_end_report) :: recovered
 
         error = ''
         call model%validate(error)
         if (len(error) /= 0) return
         ncell = size(model%cell_ids)
+        if (present(state) .neqv. present(recovery)) then
+            error = 'Beam recovery requires both state and report'
+            return
+        end if
+        if (present(state)) then
+            if (size(model%node_ids) > huge(ncell)/6) then
+                error = 'Beam mesh exceeds displacement capacity'
+                return
+            end if
+            if (size(state) /= 6*size(model%node_ids) .or. &
+                .not. all(ieee_is_finite(state))) then
+                error = 'Beam state must contain six finite DOFs per node'
+                return
+            end if
+            allocate(recovered%actions(6,2,ncell), &
+                recovered%strains(6,2,ncell), recovered%axes(3,3,ncell), &
+                recovered%valid(ncell))
+            recovered%actions = 0d0
+            recovered%strains = 0d0
+            recovered%axes = 0d0
+            recovered%valid = .false.
+        end if
         if (size(sections) /= 1 .and. size(sections) /= ncell) then
             error = 'Beam sections must contain one entry or one per mesh cell'
             return
@@ -332,11 +419,98 @@ contains
                 end if
                 call map%cell_dofs(cell,dofs,error)
                 if (len(error) /= 0) return
+                if (present(state)) then
+                    local_state = matmul(transform,state(dofs))
+                    end_forces = matmul(stiffness,local_state)-local_rhs
+                    recovered%actions(:,1,cell) = -end_forces(:6)
+                    recovered%actions(:,2,cell) = end_forces(7:12)
+                    recovered%axes(:,:,cell) = rotation
+                    call beam_end_strains( &
+                        local_state, &
+                        length, &
+                        factor_y, &
+                        factor_z, &
+                        recovered%strains(:,:,cell) &
+                    )
+                    if (.not. all(ieee_is_finite( &
+                        recovered%actions(:,:,cell))) .or. &
+                        .not. all(ieee_is_finite( &
+                        recovered%strains(:,:,cell)))) then
+                        error = 'Beam recovered end data is not finite'
+                        return
+                    end if
+                    recovered%valid(cell) = .true.
+                end if
                 call assembler%add(dofs,error,global_matrix,global_rhs)
                 if (len(error) /= 0) return
             end associate
         end do
         call assembler%finalize(matrix,rhs,error)
+        if (len(error) /= 0) return
+        if (present(recovery)) recovery = recovered
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine beam_end_strains(state, length, factor_y, factor_z, strains)
+        !! Evaluate the beam interpolation's kinematic strains at its ends.
+        real(real64), intent(in) :: state(12)
+            !! Element DOFs in local order.
+        real(real64), intent(in) :: length
+            !! Positive beam length.
+        real(real64), intent(in) :: factor_y
+            !! Local-y Timoshenko interpolation factor.
+        real(real64), intent(in) :: factor_z
+            !! Local-z Timoshenko interpolation factor.
+        real(real64), intent(out) :: strains(6,2)
+            !! Axial, shear, twist, and curvature at both ends.
+        real(real64) :: q, y(4), z(4), derivative(4), angular(4), drot(4)
+        integer :: i
+
+        y = state([2,6,8,12])
+        z = state([3,5,9,11])*[1d0,-1d0,1d0,-1d0]
+        do i = 1, 2
+            q = real(i-1,real64)
+            strains(1,i) = (state(7)-state(1))/length
+            strains(4,i) = (state(10)-state(4))/length
+            call bending_derivatives(q,length,factor_y,derivative,angular,drot)
+            strains(2,i) = dot_product(derivative-angular,y)
+            strains(6,i) = dot_product(drot,y)
+            call bending_derivatives(q,length,factor_z,derivative,angular,drot)
+            strains(3,i) = dot_product(derivative-angular,z)
+            strains(5,i) = -dot_product(drot,z)
+        end do
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine bending_derivatives(q, length, factor, derivative, angular, &
+        angular_derivative)
+        !! Evaluate displacement slope and rotation and its spatial derivative.
+        real(real64), intent(in) :: q
+            !! Normalized axial coordinate.
+        real(real64), intent(in) :: length
+            !! Positive beam length.
+        real(real64), intent(in) :: factor
+            !! Bending interpolation factor.
+        real(real64), intent(out) :: derivative(4)
+            !! Derivative of displacement interpolation with respect to x.
+        real(real64), intent(out) :: angular(4)
+            !! Rotation interpolation.
+        real(real64), intent(out) :: angular_derivative(4)
+            !! Derivative of rotation interpolation with respect to x.
+        real(real64) :: shape(4), linear
+
+        linear = 1d0-factor
+        call bending_shapes(q,length,factor,shape,angular)
+        derivative(1) = (-6d0*factor*q*(1d0-q)-linear)/length
+        derivative(3) = -derivative(1)
+        derivative(2) = factor*(1d0-4d0*q+3d0*q*q) + &
+            linear*(1d0-2d0*q)/2d0
+        derivative(4) = factor*(-2d0*q+3d0*q*q) - &
+            linear*(1d0-2d0*q)/2d0
+        angular_derivative(1) = 6d0*factor*(2d0*q-1d0)/(length*length)
+        angular_derivative(3) = -angular_derivative(1)
+        angular_derivative(2) = &
+            (factor*(-4d0+6d0*q)-linear)/length
+        angular_derivative(4) = &
+            (factor*(-2d0+6d0*q)+linear)/length
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine beam_temperature_load(section, length, factor_y, factor_z, &

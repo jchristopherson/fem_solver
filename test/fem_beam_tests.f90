@@ -40,7 +40,7 @@ program fem_beam_tests
         integrate_bdf_dynamics
     use fem_physics, only : beam_section, beam_timoshenko, &
         beam_euler_bernoulli, assemble_beam_3d, assemble_beam_mass_3d, &
-        beam_dynamic_problem
+        beam_dynamic_problem, beam_end_report, recover_beam_end_results
     use beam_test_loads, only : ramp_load
     implicit none
 
@@ -180,6 +180,7 @@ contains
         type(mesh) :: model
         type(beam_section) :: section
         type(csr_matrix) :: matrix
+        type(beam_end_report) :: recovered
         real(real64), allocatable :: rhs(:), solution(:), dense(:,:)
         real(real64) :: expected_y, expected_z, rigid(12)
         integer :: i
@@ -209,6 +210,37 @@ contains
         rhs(9) = 1d0
         rhs(10) = 1d0
         call solve_cantilever(matrix,rhs,solution)
+        call recover_beam_end_results( &
+            model, &
+            [section], &
+            formulation, &
+            solution, &
+            recovered, &
+            error &
+        )
+        call require(error == '', 'recover beam end results: '//error)
+        call require(all(recovered%valid), 'beam result cell is valid')
+        call require(maxval(abs(recovered%actions(:,2,1)- &
+            [0d0,1d0,1d0,1d0,0d0,0d0])) < 1d-10, &
+            'beam tip section actions match applied loads')
+        call require(maxval(abs(recovered%actions(:,1,1)- &
+            [0d0,1d0,1d0,1d0,-2d0,2d0])) < 1d-10, &
+            'beam root actions include bending moments')
+        call require(abs(recovered%strains(5,1,1)+ &
+            2d0/(section%young*section%iy)) < 1d-10 .and. &
+            abs(recovered%strains(6,1,1)- &
+            2d0/(section%young*section%iz)) < 1d-10, &
+            'beam root curvatures match bending moments')
+        if (formulation == beam_timoshenko) then
+            call require(maxval(abs(recovered%strains(2,:,1)- &
+                1d0/(section%shear*section%shear_area_y))) < 1d-10 .and. &
+                maxval(abs(recovered%strains(3,:,1)- &
+                1d0/(section%shear*section%shear_area_z))) < 1d-10, &
+                'Timoshenko shear strains match section shear forces')
+        else
+            call require(maxval(abs(recovered%strains(2:3,:,1))) < 1d-10, &
+                'Euler-Bernoulli transverse shear strains vanish')
+        end if
         expected_y = 8d0/(3d0*section%young*section%iz)
         expected_z = 8d0/(3d0*section%young*section%iy)
         if (formulation == beam_timoshenko) then
@@ -228,6 +260,7 @@ contains
         type(mesh) :: model
         type(beam_section) :: section
         type(csr_matrix) :: matrix
+        type(beam_end_report) :: recovered
         real(real64), allocatable :: rhs(:), solution(:)
         real(real64) :: thermal(4,1)
         integer :: formulation
@@ -253,6 +286,21 @@ contains
                 abs(solution(8)-thermal(4,1)*2d0/ &
                 (section%young*section%iz)) < 1d-10, &
                 'free thermal bending about local z')
+            call recover_beam_end_results( &
+                model, &
+                [section], &
+                formulation, &
+                solution, &
+                recovered, &
+                error, &
+                thermal_resultants=thermal &
+            )
+            call require(error == '', 'recover thermal beam: '//error)
+            call require(maxval(abs(recovered%actions)) < 1d-10, &
+                'free thermal beam has zero recovered end actions')
+            call require(maxval(abs(recovered%strains(1,:,1)- &
+                thermal(1,1)/(section%young*section%area))) < 1d-10, &
+                'free thermal beam retains kinematic axial strain')
         end do
     end subroutine
 ! ------------------------------------------------------------------------------

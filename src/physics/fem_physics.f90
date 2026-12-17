@@ -9,6 +9,7 @@ module fem_physics
     use fem_diffusion_transient
     use fem_diffusion_neumann
     use fem_elasticity
+    use fem_structural_fields
     use fem_beam
     use fem_beam_dynamic
     use fem_shell_mass

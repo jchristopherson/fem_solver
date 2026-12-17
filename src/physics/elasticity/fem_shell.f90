@@ -2,7 +2,7 @@
 ! SPDX-License-Identifier: MIT
 module fem_shell
     !! Small-strain curved director shell mechanics.
-    use iso_fortran_env, only : real64
+    use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use linalg_sparse, only : csr_matrix
     use fem_mesh, only : mesh, cell_line, cell_quadrilateral8
@@ -12,10 +12,212 @@ module fem_shell
     use fem_assembly, only : nodal_dof_map, csr_assembler
     use fem_elasticity_materials, only : isotropic_elastic_material
     use fem_shell_geometry, only : validate_shell_geometry
+    use fem_structural_fields, only : structural_field_report
     implicit none
     private
     public :: assemble_shell_3d
+    public :: recover_shell_fields
 contains
+! ------------------------------------------------------------------------------
+    subroutine recover_shell_fields(model, directors, thickness, materials, &
+        state, layer, report, error, temperature_nodes, &
+        temperature_gradient_nodes)
+        !! Recover Q8 shell stress and total strain at one through-thickness
+        !! layer, using the same assumed strain and material law as assembly.
+        !! Arrays are unallocated on failure and error contains a diagnostic.
+        type(mesh), intent(in) :: model
+            !! Q8 director-shell mesh.
+        real(real64), intent(in), dimension(:,:) :: directors
+            !! Unit nodal reference directors, shape (3, node count).
+        real(real64), intent(in), dimension(:) :: thickness
+            !! Positive shell thickness, uniform or per cell.
+        type(isotropic_elastic_material), intent(in), dimension(:) :: materials
+            !! Isotropic materials, uniform or per cell.
+        real(real64), intent(in), dimension(:) :: state
+            !! Six nodal translations and rotations in mesh node order.
+        integer, intent(in) :: layer
+            !! Minus one for bottom, zero for middle, one for top.
+        type(structural_field_report), intent(out) :: report
+            !! Global stress and engineering strain at surface points.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        real(real64), optional, intent(in), dimension(:) :: temperature_nodes
+            !! Nodal mid-surface temperatures.
+        real(real64), optional, intent(in), dimension(:) :: &
+            temperature_gradient_nodes
+            !! Nodal temperature derivatives along reference directors.
+        type(structural_field_report) :: result
+        class(reference_element), allocatable :: element
+        type(quadrature_rule) :: rule
+        real(real64), allocatable, dimension(:) :: values
+        real(real64) :: x(3,8), d(3,8), local_state(48), tensor(3,3,48)
+        real(real64) :: strain_tensor(3,3), stress_tensor(3,3), basis(3,3)
+        real(real64) :: dual(3,3), cov(5,48), normal(3), e1(3), e2(3)
+        real(real64) :: strain(5), stress(5), c(5,5), delta, z, det, h
+        real(real64) :: young, poisson, alpha, tref, normal_strain, shear
+        integer :: ncell, cell, i, j, q, p, first, nodes(8), ih, im, n
+
+        call validate_shell_geometry(model,directors,thickness,error)
+        if (len(error) /= 0) return
+        ncell = size(model%cell_ids)
+        if (size(materials) /= 1 .and. size(materials) /= ncell) then
+            error = 'Shell materials must be uniform or per cell'
+            return
+        end if
+        if (int(size(state),int64) /= &
+            6_int64*int(size(model%node_ids),int64) .or. &
+            .not. all(ieee_is_finite(state))) then
+            error = 'Shell state must have six finite DOFs per node'
+            return
+        end if
+        if (layer < -1 .or. layer > 1) then
+            error = 'Shell layer must be -1, 0, or 1'
+            return
+        end if
+        if (present(temperature_nodes)) then
+            if (size(temperature_nodes) /= size(model%node_ids) .or. &
+                .not. all(ieee_is_finite(temperature_nodes))) then
+                error = 'Shell nodal temperatures must be finite and nodal'
+                return
+            end if
+        end if
+        if (present(temperature_gradient_nodes)) then
+            if (.not. present(temperature_nodes)) then
+                error = 'Shell temperature gradient requires temperatures'
+                return
+            end if
+            if (size(temperature_gradient_nodes) /= size(model%node_ids) .or. &
+                .not. all(ieee_is_finite(temperature_gradient_nodes))) then
+                error = 'Shell temperature gradients must be finite and nodal'
+                return
+            end if
+        end if
+        call create_element(cell_quadrilateral8,element,error)
+        if (len(error) /= 0) return
+        call create_quadrature(cell_quadrilateral8,4,rule,error)
+        if (len(error) /= 0) return
+        if (ncell > huge(ncell)/size(rule%weights)) then
+            error = 'Shell recovery sample count exceeds integer range'
+            return
+        end if
+        n = ncell*size(rule%weights)
+        allocate(result%cell_ids(n),result%positions(3,n),result%weights(n), &
+            result%stress(6,n),result%strain(6,n))
+        p = 0
+        do cell = 1, ncell
+            first = model%offsets(cell)
+            nodes = model%connectivity(first:first+7)
+            x = model%coordinates(:,nodes)
+            d = directors(:,nodes)
+            do i = 1, 8
+                local_state(6*i-5:6*i) = state(6*nodes(i)-5:6*nodes(i))
+            end do
+            ih = 1
+            im = 1
+            if (size(thickness) /= 1) ih = cell
+            if (size(materials) /= 1) im = cell
+            h = thickness(ih)
+            young = materials(im)%young
+            poisson = materials(im)%poisson
+            alpha = materials(im)%expansion
+            tref = materials(im)%reference_temperature
+            if (.not. all(ieee_is_finite([young,poisson,alpha,tref])) .or. &
+                young <= 0d0 .or. poisson <= -1d0 .or. poisson >= 0.5d0) then
+                error = 'Invalid shell material constants'
+                return
+            end if
+            c = 0d0
+            c(1,1) = young/(1d0-poisson**2)
+            c(2,2) = c(1,1)
+            c(1,2) = poisson*c(1,1)
+            c(2,1) = c(1,2)
+            shear = young/(2d0*(1d0+poisson))
+            c(3,3) = shear
+            c(4,4) = (5d0/6d0)*shear
+            c(5,5) = c(4,4)
+            z = 0.5d0*h*real(layer,real64)
+            do q = 1, size(rule%weights)
+                call element%evaluate(rule%points(:,q),values,error)
+                if (len(error) /= 0) return
+                call sample( &
+                    element, &
+                    x, &
+                    d, &
+                    rule%points(:,q), &
+                    z, &
+                    basis, &
+                    dual, &
+                    cov, &
+                    det, &
+                    error &
+                )
+                if (len(error) /= 0) return
+                call assumed_strain( &
+                    element, &
+                    x, &
+                    d, &
+                    rule%points(:,q), &
+                    z, &
+                    tensor, &
+                    error &
+                )
+                if (len(error) /= 0) return
+                normal = basis(:,3)/norm2(basis(:,3))
+                e1 = basis(:,1)-dot_product(basis(:,1),normal)*normal
+                if (norm2(e1) <= 64d0*epsilon(1d0)*norm2(basis(:,1))) then
+                    error = 'Shell material frame is singular'
+                    return
+                end if
+                e1 = e1/norm2(e1)
+                e2 = cross(normal,e1)
+                strain_tensor = 0d0
+                do j = 1, 48
+                    strain_tensor = strain_tensor + &
+                        local_state(j)*tensor(:,:,j)
+                end do
+                strain = [dot_product(e1,matmul(strain_tensor,e1)), &
+                    dot_product(e2,matmul(strain_tensor,e2)), &
+                    2d0*dot_product(e1,matmul(strain_tensor,e2)), &
+                    2d0*dot_product(e1,matmul(strain_tensor,normal)), &
+                    2d0*dot_product(e2,matmul(strain_tensor,normal))]
+                delta = 0d0
+                if (present(temperature_nodes)) then
+                    delta = dot_product(values,temperature_nodes(nodes))-tref
+                    if (present(temperature_gradient_nodes)) delta = delta + &
+                        z*dot_product(values,temperature_gradient_nodes(nodes))
+                end if
+                stress = matmul(c,strain-[alpha*delta,alpha*delta,0d0,0d0,0d0])
+                normal_strain = alpha*delta-poisson/(1d0-poisson)* &
+                    (strain(1)+strain(2)-2d0*alpha*delta)
+                strain_tensor = strain_tensor + &
+                    normal_strain*outer(normal,normal)
+                stress_tensor = stress(1)*outer(e1,e1) + &
+                    stress(2)*outer(e2,e2) + &
+                    stress(3)*(outer(e1,e2)+outer(e2,e1)) + &
+                    stress(4)*(outer(e1,normal)+outer(normal,e1)) + &
+                    stress(5)*(outer(e2,normal)+outer(normal,e2))
+                p = p+1
+                result%cell_ids(p) = model%cell_ids(cell)
+                result%positions(:,p) = matmul(x+z*d,values)
+                result%weights(p) = det*rule%weights(q)
+                result%stress(:,p) = [stress_tensor(1,1),stress_tensor(2,2), &
+                    stress_tensor(3,3),stress_tensor(1,2), &
+                    stress_tensor(2,3),stress_tensor(1,3)]
+                result%strain(:,p) = [strain_tensor(1,1),strain_tensor(2,2), &
+                    strain_tensor(3,3),2d0*strain_tensor(1,2), &
+                    2d0*strain_tensor(2,3),2d0*strain_tensor(1,3)]
+            end do
+        end do
+        if (.not. all(ieee_is_finite(result%positions)) .or. &
+            .not. all(ieee_is_finite(result%weights)) .or. &
+            any(result%weights <= 0d0) .or. &
+            .not. all(ieee_is_finite(result%stress)) .or. &
+            .not. all(ieee_is_finite(result%strain))) then
+            error = 'Shell recovery produced nonfinite or invalid samples'
+            return
+        end if
+        report = result
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_shell_3d(model, directors, thickness, materials, &
         matrix, rhs, error, temperature_nodes, temperature_gradient_nodes)

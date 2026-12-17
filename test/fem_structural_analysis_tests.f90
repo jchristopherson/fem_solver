@@ -5,13 +5,15 @@ program fem_structural_analysis_tests
     use iso_fortran_env, only : real64, int64
     use fem_application, only : solve_beam_static, solve_shell_static, &
         solve_beam_modes, solve_shell_modes, write_structural_vtu, &
-        write_structural_modes_vtu
+        write_structural_modes_vtu, write_beam_vtu, &
+        write_structural_fields_vtu
     use fem_kernel, only : mesh, constraint_manager, csr_gmres_solver, &
         iterative_solver_info, modal_options, modal_info, cell_line, &
         cell_quadrilateral8
     use fem_physics, only : beam_section, beam_timoshenko, &
         beam_euler_bernoulli, &
-        isotropic_elastic_material
+        isotropic_elastic_material, beam_end_report, recover_beam_end_results, &
+        structural_field_report, recover_shell_fields
     implicit none
 
     call test_beam_static()
@@ -19,12 +21,54 @@ program fem_structural_analysis_tests
     call test_shell_static()
     call test_shell_modes()
     call test_structural_output()
+    call test_shell_field_output()
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_shell_field_output()
+        !! Check shell field export with six-DOF nodal vectors.
+        type(mesh) :: model
+        type(isotropic_elastic_material) :: material
+        type(structural_field_report) :: recovered
+        real(real64) :: directors(3,8), state(48), expected
+        character(:), allocatable :: error
+        integer :: i
+
+        call make_flat_shell(model,directors,material)
+        state = 0d0
+        do i = 1, 8
+            state(6*i-5) = 0.01d0*model%coordinates(1,i)
+        end do
+        call recover_shell_fields( &
+            model, &
+            directors, &
+            [0.2d0], &
+            [material], &
+            state, &
+            1, &
+            recovered, &
+            error &
+        )
+        call require(error == '', 'recover shell fields: '//error)
+        call write_structural_fields_vtu( &
+            'structural-post-test.vtu', &
+            model, &
+            state, &
+            6, &
+            recovered, &
+            error &
+        )
+        call require(error == '', 'write shell field output: '//error)
+        expected = 0.01d0*material%young/(1d0-material%poisson**2)
+        call check_output_array('stress_xx',spread(expected,1,8))
+        call check_output_array('strain_xx',spread(0.01d0,1,8))
+        call check_output_array('rotation_z',spread(0d0,1,8))
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_structural_output()
         !! Check separation of beam translations and rotations and mode data.
         type(mesh) :: model
         type(beam_section) :: section
+        type(beam_end_report) :: recovered
         real(real64) :: state(12), modes(12,2), eigenvalues(2), pi
         character(:), allocatable :: error
         integer :: i
@@ -41,6 +85,28 @@ contains
         call require(error == '', 'write structural state: '//error)
         call check_output_array('displacement_x',[1d0,7d0])
         call check_output_array('rotation_z',[6d0,12d0])
+        call recover_beam_end_results( &
+            model, &
+            [section], &
+            beam_timoshenko, &
+            state, &
+            recovered, &
+            error &
+        )
+        call require(error == '', 'recover beam output: '//error)
+        call write_beam_vtu( &
+            'structural-post-test.vtu', &
+            model, &
+            state, &
+            recovered, &
+            error &
+        )
+        call require(error == '', 'write beam output: '//error)
+        call check_output_array('beam_local_axial_end_1', &
+            [recovered%actions(1,1,1)])
+        call check_output_array('beam_result_valid',[1d0,1d0])
+        call check_output_array('beam_force_average_x', &
+            spread(recovered%actions(1,1,1),1,2))
         modes(:,1) = state
         modes(:,2) = -state
         pi = acos(-1d0)

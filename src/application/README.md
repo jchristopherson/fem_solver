@@ -92,7 +92,54 @@ translations, or six-DOF translations and rotations. For modal results,
 `write_structural_modes_vtu` writes each translation and, for six-DOF models,
 rotation as separate vectors. It records every eigenvalue and records frequency
 only for positive eigenvalues; mode amplitudes retain the caller's
-normalization.
+normalization. Frequency is cycles per model time unit; the `_hz` metadata
+name assumes that the time unit is seconds.
+
+`recover_solid_fields` returns small-strain stress and total strain at volume
+quadrature points for supported 2D and 3D solid cells. It accepts isotropic or
+anisotropic materials and the same nodal or callback temperature descriptions
+as assembly. Plane-stress recovery includes the out-of-plane strains needed
+to enforce zero out-of-plane stress; plane-strain recovery retains the
+out-of-plane stresses. Finite-strain and hyperelastic recovery are not covered
+by this routine.
+
+`recover_shell_fields` returns small-strain Q8 director-shell fields at the
+bottom (`layer=-1`), midsurface (`0`), or top (`1`, along the director).
+The recovered transverse shear stresses include the shell's 5/6 shear
+correction. For each requested layer, `write_structural_fields_vtu` writes the
+fields on the midsurface mesh; the report itself includes the physical
+quadrature positions at that layer.
+
+`write_structural_fields_vtu` exports global Cartesian stress and total strain
+components, descending principal stresses and strains, and von Mises stress.
+The `strain_gamma_*` components are engineering shear strains; principal
+strains use tensor shear. The writer first averages tensor components at cells
+and nodes using physical weights, then calculates invariants from those
+averages. Consequently the result can differ from an average of pointwise
+invariants. `recovered_field_valid` flags locations with samples; unflagged
+zero placeholders are not physical results. Averaging may smooth material
+interfaces.
+`compute_structural_measures` can also calculate these invariants directly
+from quadrature samples or other caller-supplied tensor values without
+writing a file.
+
+`recover_beam_end_results` uses the beam assembly's local stiffness,
+orientation, and optional thermal loads to report section end actions and
+kinematic generalized strains in each element's local axes. The signs are
+section actions on the positive local-axis face: the first end negates the
+element's nodal action and the second uses it directly. With nonuniform
+thermal input, these are element-equivalent end actions, not necessarily
+pointwise section stresses. Beam cross-section stresses and von Mises stress
+are not inferred from section properties alone.
+
+`write_beam_vtu` writes those local end components as cell data, plus
+length-weighted cell and nodal averages of forces, moments, shear strains and
+curvatures transformed to global axes. Axial strain is also averaged as a
+scalar. The averaged cell value is the mean of the two end values. Beam
+resultant signs depend on element orientation; inconsistent connectivity or
+intersecting beams can make nodal averages misleading. Use the local end
+fields for discontinuities, and `beam_result_valid` to distinguish point
+cells without beam results.
 
 ### Mixed beam-shell structures
 
