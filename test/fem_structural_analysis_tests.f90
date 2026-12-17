@@ -3,10 +3,12 @@
 program fem_structural_analysis_tests
     !! Verify static and modal application workflows for beams and shells.
     use iso_fortran_env, only : real64, int64
+    use linalg_sparse, only : csr_matrix, dense_to_csr
     use fem_application, only : solve_beam_static, solve_shell_static, &
         solve_beam_modes, solve_shell_modes, write_structural_vtu, &
         write_structural_modes_vtu, write_beam_vtu, &
-        write_structural_fields_vtu
+        write_structural_fields_vtu, modal_participation_report, &
+        compute_modal_participation, write_modal_participation_csv
     use fem_kernel, only : mesh, constraint_manager, csr_gmres_solver, &
         iterative_solver_info, modal_options, modal_info, cell_line, &
         cell_quadrilateral8
@@ -22,7 +24,158 @@ program fem_structural_analysis_tests
     call test_shell_modes()
     call test_structural_output()
     call test_shell_field_output()
+    call test_modal_participation()
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_modal_participation()
+        !! Check full-mass participation, scaling, CSV, VTU, and error paths.
+        type(csr_matrix) :: mass
+        type(mesh) :: model
+        type(beam_section) :: section
+        type(modal_participation_report) :: report, scaled, invalid
+        real(real64) :: dense(4,4), modes(4,2), eigenvalues(2)
+        real(real64) :: coupled(6,6), coupled_mode(6,1)
+        real(real64) :: read_values(4,2), eigenvalue, frequency, generalized
+        integer :: unit, status, mode
+        character(2048) :: line
+        character(:), allocatable :: error
+
+        dense = 0d0
+        dense(1,1) = 2d0
+        dense(2,2) = 2d0
+        dense(3,3) = 2d0
+        dense(4,4) = 2d0
+        dense(1,3) = 1d0
+        dense(3,1) = 1d0
+        dense(2,4) = 1d0
+        dense(4,2) = 1d0
+        mass = dense_to_csr(dense)
+        modes(:,1) = [1d0,0d0,0d0,0d0]
+        modes(:,2) = [0d0,2d0,0d0,0d0]
+        call compute_modal_participation(mass,modes,2,2,report,error)
+        call require(error == '', 'compute modal participation: '//error)
+        call require(maxval(abs(report%total_mass-[6d0,6d0])) < 1d-12, &
+            'full consistent mass includes constrained node and coupling')
+        call require(maxval(abs(report%generalized_mass-[2d0,8d0])) &
+            < 1d-12, 'generalized modal mass')
+        call require(maxval(abs(report%effective_mass- &
+            reshape([4.5d0,0d0,0d0,4.5d0],[2,2]))) < 1d-12, &
+            'directional effective masses')
+        call require(maxval(abs(report%ratio- &
+            reshape([0.75d0,0d0,0d0,0.75d0],[2,2]))) < 1d-12, &
+            'directional modal participation ratios')
+        call require(maxval(abs(report%cumulative_ratio- &
+            reshape([0.75d0,0d0,0.75d0,0.75d0],[2,2]))) < 1d-12, &
+            'cumulative modal participation ratios')
+        call compute_modal_participation(mass,-3d0*modes,2,2,scaled,error)
+        call require(error == '', 'compute rescaled participation: '//error)
+        call require(maxval(abs(scaled%ratio-report%ratio)) < 1d-12 .and. &
+            maxval(abs(scaled%effective_mass-report%effective_mass)) < 1d-12, &
+            'effective masses are invariant to mode sign and scaling')
+
+        call make_beam(model,section)
+        eigenvalues = [4d0*acos(-1d0)**2,-1d0]
+        call write_structural_modes_vtu( &
+            'structural-post-test.vtu', &
+            model, &
+            modes, &
+            eigenvalues, &
+            2, &
+            error, &
+            participation=report &
+        )
+        call require(error == '', 'write modal participation VTU: '//error)
+        call check_output_array('modal_total_mass_x',[6d0])
+        call check_output_array('mode_1_generalized_mass',[2d0])
+        call check_output_array('mode_1_effective_mass_x',[4.5d0])
+        call check_output_array('mode_1_mass_participation_ratio_x',[0.75d0])
+        call check_output_array( &
+            'mode_2_cumulative_mass_participation_ratio_y',[0.75d0] &
+        )
+        call require(.not. output_has_name('mode_2_frequency_hz'), &
+            'nonpositive modal eigenvalue has no VTU frequency')
+        call write_modal_participation_csv( &
+            'modal-participation-test.csv',eigenvalues,report,error &
+        )
+        call require(error == '', 'write modal participation CSV: '//error)
+        open(newunit=unit,file='modal-participation-test.csv', &
+            status='old',iostat=status)
+        call require(status == 0, 'open modal participation CSV')
+        read(unit,'(a)',iostat=status) line
+        call require(status == 0 .and. &
+            index(line,'cumulative_mass_participation_ratio_y') > 0, &
+            'modal CSV contains directional columns')
+        read(unit,'(a)',iostat=status) line
+        call require(status == 0, 'read first modal CSV row')
+        read(line,*,iostat=status) mode,eigenvalue,frequency,generalized, &
+            read_values
+        call require(status == 0 .and. mode == 1, 'parse first modal CSV row')
+        call require(abs(eigenvalue-eigenvalues(1)) < 1d-12 .and. &
+            abs(frequency-1d0) < 1d-12 .and. abs(generalized-2d0) < 1d-12, &
+            'CSV eigenvalue, frequency, and generalized mass')
+        call require(maxval(abs(read_values(:,1)- &
+            [6d0,4.5d0,0.75d0,0.75d0])) < 1d-12 .and. &
+            maxval(abs(read_values(:,2)-[6d0,0d0,0d0,0d0])) < 1d-12, &
+            'CSV total mass, effective mass and ratios')
+        read(unit,'(a)',iostat=status) line
+        call require(status == 0 .and. index(line,',,') > 0, &
+            'nonpositive eigenvalue has empty CSV frequency')
+        frequency = -999d0
+        read(line,*,iostat=status) mode,eigenvalue,frequency,generalized, &
+            read_values
+        call require(status == 0 .and. mode == 2 .and. &
+            frequency == -999d0 .and. abs(read_values(4,2)-0.75d0) < 1d-12, &
+            'parse second modal CSV row with empty frequency')
+        close(unit)
+
+        call compute_modal_participation(mass,modes(:3,:),2,2,invalid,error)
+        call require(len(error) > 0 .and. .not. allocated(invalid%ratio), &
+            'reject mismatched modal dimensions')
+        call compute_modal_participation(mass,0d0*modes,2,2,invalid,error)
+        call require(len(error) > 0 .and. .not. allocated(invalid%ratio), &
+            'reject mode with zero generalized mass')
+        coupled = 0d0
+        coupled(1,1) = 2d0
+        coupled(2,2) = 1d0
+        coupled(3,3) = 1d0
+        coupled(4,4) = 1d0
+        coupled(1,4) = 0.5d0
+        coupled(4,1) = 0.5d0
+        coupled_mode(:,1) = [1d0,0d0,0d0,1d0,0d0,0d0]
+        mass = dense_to_csr(coupled)
+        call compute_modal_participation( &
+            mass,coupled_mode,6,3,scaled,error &
+        )
+        call require(error == '', 'compute coupled modal mass: '//error)
+        call require(abs(scaled%generalized_mass(1)-4d0) < 1d-12 .and. &
+            abs(scaled%effective_mass(1,1)-1.5625d0) < 1d-12 .and. &
+            abs(scaled%ratio(1,1)-0.78125d0) < 1d-12, &
+            'translational-rotational mass coupling contributes')
+        invalid = report
+        deallocate(invalid%ratio)
+        call write_modal_participation_csv( &
+            'modal-participation-test.csv',eigenvalues,invalid,error &
+        )
+        call require(len(error) > 0, 'reject incomplete modal CSV report')
+        open(newunit=unit,file='modal-participation-test.csv', &
+            status='old',iostat=status)
+        call require(status == 0, 'open preserved modal CSV')
+        read(unit,'(a)',iostat=status) line
+        call require(status == 0 .and. index(line,'generalized_mass') > 0, &
+            'invalid modal report does not replace existing CSV')
+        close(unit)
+        call write_structural_modes_vtu( &
+            'structural-post-test.vtu', &
+            model, &
+            modes, &
+            eigenvalues, &
+            2, &
+            error, &
+            participation=invalid &
+        )
+        call require(len(error) > 0, 'reject incomplete modal VTU report')
+        call check_output_array('mode_1_effective_mass_x',[4.5d0])
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_shell_field_output()
         !! Check shell field export with six-DOF nodal vectors.
@@ -237,6 +390,7 @@ contains
         type(constraint_manager) :: constraints
         type(modal_options) :: options
         type(modal_info) :: info
+        type(modal_participation_report) :: participation
         real(real64), allocatable :: eigenvalues(:), modes(:,:)
         character(:), allocatable :: error
 
@@ -247,7 +401,7 @@ contains
         options%basis_size = 5
         options%shift = -1d0
         call solve_beam_modes(model,[section],beam_timoshenko,[1d0], &
-            constraints,options,eigenvalues,modes,info,error)
+            constraints,options,eigenvalues,modes,info,error,participation)
         call require(error == '', 'solve beam modes: '//error)
         call require(size(eigenvalues) == 2 .and. size(modes,1) == 12, &
             'beam modal result dimensions')
@@ -255,6 +409,28 @@ contains
             'stable cantilever has positive eigenvalues')
         call require(maxval(abs(modes(1:6,:))) < 1d-12, &
             'beam modes satisfy homogeneous fixed constraints')
+        call require(maxval(abs(participation%total_mass-1d0)) < 1d-10, &
+            'beam participation uses full beam mass in all directions')
+        call require(all(participation%ratio >= 0d0) .and. &
+            maxval(abs(participation%generalized_mass-1d0)) < 1d-8, &
+            'beam modes return mass-normalized participation')
+        call write_structural_modes_vtu( &
+            'structural-post-test.vtu', &
+            model, &
+            modes, &
+            eigenvalues, &
+            6, &
+            error, &
+            participation &
+        )
+        call require(error == '', 'write beam modal participation: '//error)
+        call check_output_array('modal_total_mass_z',[1d0])
+        call check_output_array('mode_2_effective_mass_z', &
+            [participation%effective_mass(3,2)])
+        call check_output_array( &
+            'mode_2_cumulative_mass_participation_ratio_z', &
+            [participation%cumulative_ratio(3,2)] &
+        )
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_shell_static()
@@ -289,6 +465,7 @@ contains
         type(constraint_manager) :: constraints
         type(modal_options) :: options
         type(modal_info) :: info
+        type(modal_participation_report) :: participation
         real(real64) :: directors(3,8)
         real(real64), allocatable :: eigenvalues(:), modes(:,:)
         character(:), allocatable :: error
@@ -300,7 +477,7 @@ contains
         options%basis_size = 5
         options%shift = -1d0
         call solve_shell_modes(model,directors,[0.2d0],[material],[3d0], &
-            constraints,options,eigenvalues,modes,info,error)
+            constraints,options,eigenvalues,modes,info,error,participation)
         call require(error == '', 'solve shell modes: '//error)
         call require(size(eigenvalues) == 2 .and. size(modes,1) == 48, &
             'shell modal result dimensions')
@@ -310,6 +487,8 @@ contains
             maxval(abs(modes(28:30,:))) < 1d-12 .and. &
             maxval(abs(modes(34:48,:))) < 1d-12, &
             'shell modes satisfy homogeneous constraints')
+        call require(maxval(abs(participation%total_mass-2.4d0)) < 1d-9, &
+            'shell participation uses the full shell mass')
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine make_beam(model, section)

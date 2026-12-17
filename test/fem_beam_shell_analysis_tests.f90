@@ -5,7 +5,7 @@ program fem_beam_shell_analysis_tests
     use iso_fortran_env, only : real64, int64
     use fem_application, only : beam_shell_model, beam_shell_dof_map, &
         initialize_beam_shell_dof_map, solve_beam_shell_static, &
-        solve_beam_shell_modes
+        solve_beam_shell_modes, modal_participation_report
     use fem_kernel, only : mesh, constraint_manager, csr_gmres_solver, &
         iterative_solver_info, modal_options, modal_info, cell_line, &
         cell_quadrilateral8
@@ -66,6 +66,7 @@ contains
         type(iterative_solver_info) :: linear_info
         type(modal_options) :: options
         type(modal_info) :: mode_info
+        type(modal_participation_report) :: participation
         real(real64), allocatable :: displacement(:), eigenvalues(:), modes(:,:)
         real(real64) :: loads(54)
         character(:), allocatable :: error
@@ -90,7 +91,7 @@ contains
         options%basis_size = 5
         options%shift = -1d0
         call solve_beam_shell_modes(problem,dof_map,constraints,options, &
-            eigenvalues,modes,mode_info,error)
+            eigenvalues,modes,mode_info,error,participation)
         call require(error == '', 'solve mixed structural modes: '//error)
         call require(size(eigenvalues) == 2 .and. size(modes,1) == 54 .and. &
             all(eigenvalues > 0d0), &
@@ -99,6 +100,8 @@ contains
             maxval(abs(modes(10:12,:))) < 1d-12 .and. &
             maxval(abs(modes(16:54,:))) < 1d-12, &
             'mixed modes satisfy homogeneous constraints')
+        call require(maxval(abs(participation%total_mass-1.6d0)) < 1d-9, &
+            'mixed participation includes both beam and shell mass')
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine make_problem(problem)

@@ -15,6 +15,8 @@ module fem_structural_analysis
     use fem_shell_mass, only : assemble_shell_mass_3d
     use fem_elasticity_materials, only : isotropic_elastic_material
     use fem_linear_analysis, only : solve_constrained_linear_system
+    use fem_modal_participation, only : modal_participation_report, &
+        compute_modal_participation
     implicit none
     private
     public :: solve_beam_static, solve_shell_static
@@ -107,7 +109,7 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine solve_beam_modes(model, sections, formulation, density, &
-        constraints, options, eigenvalues, modes, info, error)
+        constraints, options, eigenvalues, modes, info, error, participation)
         !! Assemble and solve the linear modal problem for a beam model.
         type(mesh), intent(in) :: model
             !! Mesh of straight two-node beam cells.
@@ -129,6 +131,8 @@ contains
             !! Modal solver diagnostics.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
+        type(modal_participation_report), optional, intent(out) :: participation
+            !! Translational effective masses and ratios, empty on failure.
         type(csr_matrix) :: stiffness, mass
         real(real64), allocatable :: unused_load(:)
 
@@ -141,10 +145,21 @@ contains
         if (len(error) /= 0) return
         call solve_modes(stiffness,mass,constraints,options,eigenvalues,modes, &
             info,error)
+        if (len(error) /= 0) return
+        if (present(participation)) then
+            call compute_modal_participation( &
+                mass, modes, 6, 3, participation, error &
+            )
+            if (len(error) /= 0) then
+                deallocate(eigenvalues,modes)
+                return
+            end if
+        end if
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine solve_shell_modes(model, directors, thickness, materials, &
-        density, constraints, options, eigenvalues, modes, info, error)
+        density, constraints, options, eigenvalues, modes, info, error, &
+        participation)
         !! Assemble and solve the linear modal problem for a shell model.
         type(mesh), intent(in) :: model
             !! Mesh consisting of eight-node quadrilateral shell cells.
@@ -168,6 +183,8 @@ contains
             !! Modal solver diagnostics.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
+        type(modal_participation_report), optional, intent(out) :: participation
+            !! Translational effective masses and ratios, empty on failure.
         type(csr_matrix) :: stiffness, mass
         real(real64), allocatable :: unused_load(:)
 
@@ -180,6 +197,16 @@ contains
         if (len(error) /= 0) return
         call solve_modes(stiffness,mass,constraints,options,eigenvalues,modes, &
             info,error)
+        if (len(error) /= 0) return
+        if (present(participation)) then
+            call compute_modal_participation( &
+                mass, modes, 6, 3, participation, error &
+            )
+            if (len(error) /= 0) then
+                deallocate(eigenvalues,modes)
+                return
+            end if
+        end if
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine add_applied_loads(rhs, applied_loads, error)

@@ -16,6 +16,8 @@ module fem_beam_shell_analysis
     use fem_shell_mass, only : assemble_shell_mass_3d
     use fem_elasticity_materials, only : isotropic_elastic_material
     use fem_linear_analysis, only : solve_constrained_linear_system
+    use fem_modal_participation, only : modal_participation_report, &
+        compute_modal_participation
     implicit none
     private
     public :: beam_shell_model, beam_shell_dof_map
@@ -191,7 +193,7 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine solve_beam_shell_modes(problem, dof_map, constraints, options, &
-        eigenvalues, modes, info, error)
+        eigenvalues, modes, info, error, participation)
         !! Assemble and solve a combined small-strain beam-shell modal model.
         type(beam_shell_model), intent(in) :: problem
             !! Beam and shell geometry, material, section, and density data.
@@ -209,6 +211,8 @@ contains
             !! Modal solver diagnostics.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
+        type(modal_participation_report), optional, intent(out) :: participation
+            !! Translational effective masses and ratios, empty on failure.
         type(csr_matrix) :: stiffness, mass
 
         info = modal_info()
@@ -216,6 +220,16 @@ contains
         if (len(error) /= 0) return
         call solve_modes(stiffness,mass,constraints,options,eigenvalues,modes, &
             info,error)
+        if (len(error) /= 0) return
+        if (present(participation)) then
+            call compute_modal_participation( &
+                mass, modes, 6, 3, participation, error &
+            )
+            if (len(error) /= 0) then
+                deallocate(eigenvalues,modes)
+                return
+            end if
+        end if
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_combined_stiffness(problem, dof_map, stiffness, rhs, &

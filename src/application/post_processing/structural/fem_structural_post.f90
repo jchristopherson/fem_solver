@@ -10,10 +10,13 @@ module fem_structural_post
     use fem_beam, only : beam_end_report
     use fem_structural_fields, only : structural_field_report
     use fem_post_processing, only : average_quadrature_samples
+    use fem_modal_participation, only : modal_participation_report, &
+        validate_modal_participation
     implicit none
     private
     public :: write_structural_vtu
     public :: write_structural_modes_vtu
+    public :: write_modal_participation_csv
     public :: write_beam_vtu
     public :: write_structural_fields_vtu
     public :: compute_structural_measures
@@ -388,7 +391,7 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine write_structural_modes_vtu(filename, model, modes, eigenvalues, &
-        dofs, error)
+        dofs, error, participation)
         !! Write mode vectors and eigenvalues; frequencies require positivity.
         character(*), intent(in) :: filename
             !! Output VTU path; existing files are replaced when opened.
@@ -402,11 +405,14 @@ contains
             !! Two or three translations, or three translations and rotations.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
+        type(modal_participation_report), optional, intent(in) :: participation
+            !! Optional effective masses and ratios in mode order.
         type(vtu_writer) :: writer
         type(nodal_vector_field), allocatable, dimension(:) :: vectors, one
         type(vtu_scalar_metadata), allocatable, dimension(:) :: metadata
         character(32) :: number
-        integer :: i, j, nvec, m
+        character(1), parameter :: directions(3) = ['x','y','z']
+        integer :: i, j, nvec, m, nd, extra
 
         error = ''
         if (size(eigenvalues) == 0 .or. size(modes,2) /= size(eigenvalues)) then
@@ -417,11 +423,32 @@ contains
             error = 'Mode eigenvalues must be finite'
             return
         end if
+        nd = 0
+        extra = 0
+        if (present(participation)) then
+            call validate_modal_participation( &
+                participation, size(eigenvalues), error &
+            )
+            if (len(error) /= 0) return
+            nd = size(participation%total_mass)
+            if (nd > min(dofs,3)) then
+                error = 'Modal participation directions exceed translations'
+                return
+            end if
+            extra = nd + size(eigenvalues)*(1+3*nd)
+        end if
         nvec = 1
         if (dofs == 6) nvec = 2
         allocate(vectors(nvec*size(eigenvalues)))
-        allocate(metadata(size(eigenvalues)+count(eigenvalues > 0d0)))
+        allocate(metadata(size(eigenvalues)+count(eigenvalues > 0d0)+extra))
         m = 0
+        if (present(participation)) then
+            do j = 1, nd
+                m = m+1
+                metadata(m)%name = 'modal_total_mass_'//directions(j)
+                metadata(m)%value = participation%total_mass(j)
+            end do
+        end if
         do i = 1, size(eigenvalues)
             write(number,'(i0)') i
             call state_vectors( &
@@ -445,6 +472,25 @@ contains
                 metadata(m)%name = 'mode_'//trim(number)//'_frequency_hz'
                 metadata(m)%value = sqrt(eigenvalues(i))/(2d0*acos(-1d0))
             end if
+            if (present(participation)) then
+                m = m+1
+                metadata(m)%name = 'mode_'//trim(number)//'_generalized_mass'
+                metadata(m)%value = participation%generalized_mass(i)
+                do j = 1, nd
+                    m = m+1
+                    metadata(m)%name = 'mode_'//trim(number)// &
+                        '_effective_mass_'//directions(j)
+                    metadata(m)%value = participation%effective_mass(j,i)
+                    m = m+1
+                    metadata(m)%name = 'mode_'//trim(number)// &
+                        '_mass_participation_ratio_'//directions(j)
+                    metadata(m)%value = participation%ratio(j,i)
+                    m = m+1
+                    metadata(m)%name = 'mode_'//trim(number)// &
+                        '_cumulative_mass_participation_ratio_'//directions(j)
+                    metadata(m)%value = participation%cumulative_ratio(j,i)
+                end do
+            end if
         end do
         call writer%write_with_vectors( &
             filename, &
@@ -453,6 +499,73 @@ contains
             vectors=vectors, &
             metadata=metadata &
         )
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine write_modal_participation_csv(filename, eigenvalues, &
+        participation, error)
+        !! Write one row per mode; nonpositive eigenvalues have no frequency.
+        !! Existing files are replaced only after validating all input.
+        character(*), intent(in) :: filename
+            !! CSV output path.
+        real(real64), intent(in), dimension(:) :: eigenvalues
+            !! Eigenvalues in the same order as the participation report.
+        type(modal_participation_report), intent(in) :: participation
+            !! Directional masses and ratios in mode order.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        character(1), parameter :: directions(3) = ['x','y','z']
+        character(512) :: iomsg, close_msg
+        integer :: unit, ios, close_ios, i, j
+
+        call validate_modal_participation( &
+            participation, size(eigenvalues), error &
+        )
+        if (len(error) /= 0) return
+        if (.not. all(ieee_is_finite(eigenvalues))) then
+            error = 'Mode eigenvalues must be finite'
+            return
+        end if
+        open(newunit=unit,file=filename,status='replace',action='write', &
+            iostat=ios,iomsg=iomsg)
+        if (ios /= 0) then
+            error = 'Cannot open modal CSV file: '//trim(iomsg)
+            return
+        end if
+        write(unit,'(a)',advance='no',iostat=ios,iomsg=iomsg) &
+            'mode,eigenvalue,frequency_per_time_unit,generalized_mass'
+        do j = 1, size(participation%total_mass)
+            if (ios == 0) write(unit,'(a)',advance='no', &
+                iostat=ios,iomsg=iomsg) ',total_mass_'//directions(j)// &
+                ',effective_mass_'//directions(j)// &
+                ',mass_participation_ratio_'//directions(j)// &
+                ',cumulative_mass_participation_ratio_'//directions(j)
+        end do
+        if (ios == 0) write(unit,'(a)',iostat=ios,iomsg=iomsg) ''
+        do i = 1, size(eigenvalues)
+            if (ios /= 0) exit
+            write(unit,'(i0,",",es24.16e3,",")',advance='no', &
+                iostat=ios,iomsg=iomsg) i,eigenvalues(i)
+            if (ios == 0 .and. eigenvalues(i) > 0d0) &
+                write(unit,'(es24.16e3)',advance='no', &
+                    iostat=ios,iomsg=iomsg) &
+                    sqrt(eigenvalues(i))/(2d0*acos(-1d0))
+            if (ios == 0) write(unit,'(",",es24.16e3)',advance='no', &
+                iostat=ios,iomsg=iomsg) participation%generalized_mass(i)
+            do j = 1, size(participation%total_mass)
+                if (ios == 0) write(unit,'(4(",",es24.16e3))',advance='no', &
+                    iostat=ios,iomsg=iomsg) participation%total_mass(j), &
+                    participation%effective_mass(j,i), &
+                    participation%ratio(j,i), &
+                    participation%cumulative_ratio(j,i)
+            end do
+            if (ios == 0) write(unit,'(a)',iostat=ios,iomsg=iomsg) ''
+        end do
+        close(unit,iostat=close_ios,iomsg=close_msg)
+        if (ios /= 0) then
+            error = 'Cannot write modal CSV file: '//trim(iomsg)
+        else if (close_ios /= 0) then
+            error = 'Cannot close modal CSV file: '//trim(close_msg)
+        end if
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine state_vectors(model, state, dofs, displacement_name, &

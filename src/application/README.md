@@ -112,6 +112,56 @@ only for positive eigenvalues; mode amplitudes retain the caller's
 normalization. Frequency is cycles per model time unit; the `_hz` metadata
 name assumes that the time unit is seconds.
 
+For beam, shell, and mixed beam-shell modal workflows, pass the optional
+`participation` argument to receive a `modal_participation_report`. It contains
+generalized mass per mode, total translational mass per global direction, and
+effective mass, participation ratio, and cumulative ratio for each direction
+and mode. The first index of each two-dimensional result is X, Y, or Z; the
+second follows the returned mode order. Ratios are fractions, not percentages.
+For other structural models, `compute_modal_participation` accepts the full
+assembled mass matrix, full mode vectors, nodal DOFs per node, and the number
+of translations (one to three). Translations occupy the first DOF slots.
+
+For direction \(d\), the influence vector \(r_d\) has unit translation at
+every node, including constrained nodes, and zero rotational components. For
+mode \(\phi_i\), the generalized mass is \(\phi_i^T M\phi_i\), the effective
+mass is \((\phi_i^T M r_d)^2/(\phi_i^T M\phi_i)\), and its ratio is effective
+mass divided by \(r_d^T M r_d\). The full consistent mass matrix is used,
+including translational-rotational coupling. Modes must be expanded using
+homogeneous constraints, but need not be mass-normalized. Masses use the
+model's mass units.
+
+Cumulative ratios are sums in the supplied mode order; interpreting them as
+captured mass requires mass-orthogonal modes. A subset of modes, a shifted
+selection, omitted rigid modes, or constraints can leave the sum below one
+even when all available constrained modes are included. For repeated
+eigenvalues, individual contributions depend on the basis chosen within the
+eigenspace. The total-mass denominator includes constrained-node mass and
+therefore differs from a free-DOF-only convention.
+
+Pass the report to `write_structural_modes_vtu` as optional `participation`
+metadata, or call `write_modal_participation_csv(filename, eigenvalues,
+participation, error)` for one row per mode with directional masses and
+ratios. CSV frequency is cycles per model time unit and is blank for
+nonpositive eigenvalues, matching the absence of real frequency in VTU
+metadata. The CSV repeats directional total mass in each row.
+
+For example, after preparing a beam model, constraints, and modal options:
+
+```fortran
+type(modal_participation_report) :: participation
+! Other inputs and result arrays are prepared as for solve_beam_modes.
+call solve_beam_modes(model, sections, formulation, density, constraints, &
+    options, eigenvalues, modes, info, error, participation)
+if (len(error) /= 0) error stop error
+call write_structural_modes_vtu('modes.vtu', model, modes, eigenvalues, 6, &
+    error, participation)
+if (len(error) /= 0) error stop error
+call write_modal_participation_csv('modes.csv', eigenvalues, participation, &
+    error)
+if (len(error) /= 0) error stop error
+```
+
 `recover_solid_fields` returns small-strain stress and total strain at volume
 quadrature points for supported 2D and 3D solid cells. It accepts isotropic or
 anisotropic materials and the same nodal or callback temperature descriptions
