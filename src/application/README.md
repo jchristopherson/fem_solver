@@ -71,6 +71,23 @@ to a constant in that case, so choose a gauge appropriate to the physical
 problem. The thermal workflow is independent of electrical conduction and
 Joule-heating transfer.
 
+## Electrical conduction
+
+`report_electrical_fields` recovers electric field \(-\nabla\phi\), current
+density, and Joule heat density \(J\cdot E\) at volume quadrature points.
+It accepts scalar, planar-tensor, and spatial-tensor conductivity models.
+The report includes cell IDs, physical positions, and quadrature weights.
+With SI units these quantities are V/m, A/m^2, and W/m^3, respectively.
+`compute_joule_heating` independently returns quadrature-weighted per-cell
+heat sources for one-way transfer to thermal analysis; boundary cells have
+zero source entries.
+
+`write_electrical_vtu` exports nodal potential and point and cell averages
+of electric field, current density, and Joule heat. Vector components and
+magnitudes are included, with magnitudes calculated after averaging. The
+weighting, validity flags, and interface-smoothing caveats are the same as
+for electrostatic output above.
+
 ## Small-strain structural analysis
 
 `solve_beam_static` and `solve_shell_static` assemble small-strain stiffness

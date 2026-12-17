@@ -122,6 +122,8 @@ contains
 
         call validate_electrical_problem(problem,error)
         if (len(error) /= 0) return
+        call problem%model%validate(error)
+        if (len(error) /= 0) return
         if (count([allocated(problem%conductivity), &
             allocated(problem%tensor),allocated(problem%tensor_3d)]) /= 1) then
             error = 'Allocate exactly one electrical conductivity model'
@@ -438,8 +440,9 @@ contains
         solution = 0d0
         do i = n, 1, -1
             solution(i) = (y(i)-dot_product(lower(i+1:n,i), &
-                solution(i+1:n)))/lower(i,i)/scale
+                solution(i+1:n)))/lower(i,i)
         end do
+        solution = solution/scale
         if (.not. all(ieee_is_finite(solution))) &
             error = 'Joule-heating tensor solve produced nonfinite data'
     end subroutine
