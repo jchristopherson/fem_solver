@@ -57,7 +57,7 @@ VTK XML output; neither Gmsh nor ParaView is a runtime dependency.
 
 - CMake 3.24 or newer.
 - A Fortran 2018 compiler, a C compiler, and OpenMP support for Fortran.
-- `linalg` 4.0.3 or newer, `autodiff` 1.1 or newer, and `diffeq` 3.4.1 or
+- `linalg` 4.1.0 or newer, `autodiff` 1.1 or newer, and `diffeq` 3.6.0 or
   newer. CMake uses installed packages when available and fetches compatible
   sources otherwise; fetching requires network access.
 - BLAS and LAPACK for the numerical backends. ARPACK can be used when
