@@ -222,7 +222,8 @@ contains
         type(bdf) :: solver
         real(real64) :: stiffness(48,48), u(48), v(48), a0(48), omega, coupling
         real(real64), allocatable :: times(:), us(:,:), vs(:,:), acc(:,:)
-        integer :: i
+        integer :: i, slaves(47), row_ptr(48)
+        real(real64) :: offsets(47)
         character(:), allocatable :: message
 
         call require(translational_mass > 0d0, 'positive active shell mass')
@@ -235,9 +236,13 @@ contains
         stiffness(6,6) = 1d0
         spring%stiffness = dense_to_csr(stiffness)
         allocate(spring%load(48),source=0d0)
-        call constraints%initialize_relations(48,[(i,i=2,5),(i,i=7,48)], &
-            spread(0d0,1,46),spread(1,1,47),[integer ::], &
-            [real(real64) ::],message)
+        slaves = [(i,i=2,5),6,(i,i=7,48)]
+        offsets = 0d0
+        row_ptr = 2
+        row_ptr(:5) = 1
+        row_ptr(48) = 2
+        call constraints%initialize_relations(48,slaves,offsets,row_ptr,[1], &
+            [coupling],message)
         call require(message == '', 'shell DAE constraints: '//message)
         u = 0d0
         v = 0d0
