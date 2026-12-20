@@ -133,84 +133,20 @@ if(BUILD_TESTING)
 endif()
 
 if (${BUILD_SHARED_LIBS} AND WIN32)
-    add_custom_command(
-        TARGET quadratic_hexahedral_diffusion
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:quadratic_hexahedral_diffusion>
-        $<TARGET_FILE_DIR:quadratic_hexahedral_diffusion>
-        COMMAND_EXPAND_LISTS
-    )
-    add_custom_command(
-        TARGET modal_elasticity
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:modal_elasticity>
-        $<TARGET_FILE_DIR:modal_elasticity>
-        COMMAND_EXPAND_LISTS
-    )
-    add_custom_command(
-        TARGET transient_elasticity
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:transient_elasticity>
-        $<TARGET_FILE_DIR:transient_elasticity>
-        COMMAND_EXPAND_LISTS
-    )
-    add_custom_command(
-        TARGET steady_diffusion
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy 
-        $<TARGET_RUNTIME_DLLS:steady_diffusion> 
-        $<TARGET_FILE_DIR:steady_diffusion>
-        COMMAND_EXPAND_LISTS
-    )
-    add_custom_command(
-        TARGET joule_heating
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:joule_heating>
-        $<TARGET_FILE_DIR:joule_heating>
-        COMMAND_EXPAND_LISTS
-    )
-    add_custom_command(
-        TARGET steady_thermal
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:steady_thermal>
-        $<TARGET_FILE_DIR:steady_thermal>
-        COMMAND_EXPAND_LISTS
-    )
-    add_custom_command(
-        TARGET electrostatics
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:electrostatics>
-        $<TARGET_FILE_DIR:electrostatics>
-        COMMAND_EXPAND_LISTS
-    )
-    add_custom_command(
-        TARGET beam_cantilever
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:beam_cantilever>
-        $<TARGET_FILE_DIR:beam_cantilever>
-        COMMAND_EXPAND_LISTS
-    )
-    add_custom_command(
-        TARGET beam_dynamics
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:beam_dynamics>
-        $<TARGET_FILE_DIR:beam_dynamics>
-        COMMAND_EXPAND_LISTS
-    )
-    add_custom_command(
-        TARGET shell_dynamics
-        POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-        $<TARGET_RUNTIME_DLLS:shell_dynamics>
-        $<TARGET_FILE_DIR:shell_dynamics>
-        COMMAND_EXPAND_LISTS
-    )
+    foreach(example_target
+        steady_diffusion piecewise_diffusion neumann_tensor_diffusion
+        tetrahedral_diffusion quadratic_hexahedral_diffusion nonlinear_diffusion
+        planar_elasticity solid_thermal_expansion finite_strain_elasticity
+        mixed_hyperelastic transient_diffusion transient_elasticity
+        modal_elasticity joule_heating steady_thermal electrostatics
+        beam_cantilever beam_dynamics shell_dynamics)
+        add_custom_command(
+            TARGET ${example_target}
+            POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:${example_target}>
+            $<TARGET_FILE_DIR:${example_target}>
+            COMMAND_EXPAND_LISTS
+        )
+    endforeach()
 endif()
