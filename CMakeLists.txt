@@ -9,12 +9,12 @@ set(CMAKE_Fortran_STANDARD_REQUIRED TRUE)
 
 # Find LINALG and autodiff, or build compatible versions.
 include(FetchContent)
-find_package(linalg 4.0.3 CONFIG QUIET)
+find_package(linalg 4.1 CONFIG QUIET)
 if(NOT linalg_FOUND)
   FetchContent_Declare(
     linalg
     GIT_REPOSITORY "https://github.com/jchristopherson/linalg.git"
-    GIT_TAG v4.0.3
+    GIT_TAG v4.1.0
   )
   FetchContent_MakeAvailable(linalg)
   if(NOT TARGET linalg::linalg)
@@ -32,12 +32,12 @@ if(NOT autodiff_FOUND)
   FetchContent_MakeAvailable(autodiff)
 endif()
 
-find_package(diffeq 3.4.1 CONFIG QUIET)
+find_package(diffeq 3.6 CONFIG QUIET)
 if (NOT diffeq_FOUND)
   FetchContent_Declare(
     diffeq
     GIT_REPOSITORY "https://github.com/jchristopherson/diffeq"
-    GIT_TAG v3.4.1
+    GIT_TAG v3.6.0
   )
   FetchContent_MakeAvailable(diffeq)
   if(NOT TARGET diffeq::diffeq)
