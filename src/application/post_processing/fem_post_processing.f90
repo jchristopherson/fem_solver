@@ -37,7 +37,9 @@ contains
         real(real64), allocatable, dimension(:,:) :: cell_result, node_result
         real(real64), allocatable, dimension(:) :: measures, node_measures
         real(real64), allocatable, dimension(:) :: cv, nv
-        integer :: i, cell, j, node, nc, nn, dimension
+        integer, allocatable, dimension(:) :: cell_table
+        integer :: i, cell, j, node, nc, nn, dimension, slot, table_size, stat
+        character(512) :: message
 
         call model%validate(error)
         if (len(error) /= 0) return
@@ -57,6 +59,30 @@ contains
         end if
         nc = size(model%cell_ids)
         nn = size(model%node_ids)
+        if (nc > (huge(nc)-1)/2) then
+            error = 'Quadrature cell lookup exceeds integer range'
+            return
+        end if
+        table_size = 2*nc+1
+        allocate(cell_table(table_size),stat=stat,errmsg=message)
+        if (stat /= 0) then
+            error = 'Cannot allocate quadrature cell lookup: '//trim(message)
+            return
+        end if
+        cell_table = 0
+        do cell = 1, nc
+            slot = int(modulo(model%cell_ids(cell),int(table_size,int64)))+1
+            do while (cell_table(slot) /= 0)
+                if (model%cell_ids(abs(cell_table(slot))) == &
+                    model%cell_ids(cell)) exit
+                slot = mod(slot,table_size)+1
+            end do
+            if (cell_table(slot) == 0) then
+                cell_table(slot) = cell
+            else
+                cell_table(slot) = -abs(cell_table(slot))
+            end if
+        end do
         allocate(cell_result(size(samples,1),nc), &
             node_result(size(samples,1),nn), measures(nc), &
             node_measures(nn),cv(nc),nv(nn))
@@ -68,11 +94,17 @@ contains
         nv = 0d0
         dimension = -1
         do i = 1, size(weights)
-            if (count(model%cell_ids == cell_ids(i)) /= 1) then
+            slot = int(modulo(cell_ids(i),int(table_size,int64)))+1
+            do while (cell_table(slot) /= 0)
+                cell = abs(cell_table(slot))
+                if (model%cell_ids(cell) == cell_ids(i)) exit
+                slot = mod(slot,table_size)+1
+            end do
+            if (cell_table(slot) <= 0) then
                 error = 'Quadrature cell ID is missing or ambiguous'
                 return
             end if
-            cell = findloc(model%cell_ids,cell_ids(i),dim=1)
+            cell = cell_table(slot)
             if (dimension < 0) &
                 dimension = cell_dimension(model%cell_types(cell))
             if (cell_dimension(model%cell_types(cell)) /= dimension) then

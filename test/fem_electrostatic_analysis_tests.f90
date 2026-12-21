@@ -112,6 +112,31 @@ contains
             error &
         )
         call require(len(error) > 0, 'reject nonpositive sample weights')
+        report%weights(1) = 1d0
+        ! IDs 1 and -6 collide in a seven-slot lookup; negative IDs and
+        ! duplicates must still be resolved without changing error behavior.
+        model%cell_ids = [1_int64,-6_int64,8_int64]
+        report%cell_ids = [-6_int64,1_int64,-6_int64]
+        call average_quadrature_samples( &
+            model, report%cell_ids, report%weights, samples, cells, nodes, &
+            cell_valid, node_valid, error &
+        )
+        call require(error == '', 'resolve colliding cell IDs: '//error)
+        call require(all(abs(cells(1,:)-[4d0,50d0/7d0,0d0]) < 1d-12), &
+            'colliding IDs preserve weighted cell averages')
+        model%cell_ids(3) = 1_int64
+        call average_quadrature_samples( &
+            model, report%cell_ids, report%weights, samples, cells, nodes, &
+            cell_valid, node_valid, error &
+        )
+        call require(len(error) > 0 .and. .not. allocated(cells), &
+            'reject ambiguous sampled cell ID')
+        report%cell_ids = [-6_int64,-6_int64,-6_int64]
+        call average_quadrature_samples( &
+            model, report%cell_ids, report%weights, samples, cells, nodes, &
+            cell_valid, node_valid, error &
+        )
+        call require(error == '', 'allow unsampled duplicate cell IDs')
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine check_output_array(section, name, expected)

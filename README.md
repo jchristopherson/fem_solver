@@ -83,5 +83,93 @@ Compiler-specific CMake presets are provided in
 [`CMakePresets.json`](CMakePresets.json). See [STYLE_GUIDE.md](STYLE_GUIDE.md)
 for contribution and formatting conventions.
 
+### 3D perforated cantilever example
+
+[`solid_bracket.f90`](examples/solid_bracket.f90) imports a Gmsh mesh of a
+240 x 80 x 20 mm cantilever with a 24 mm through-hole. It clamps the x=0
+face and applies a uniform -1 MPa y-traction to the opposite face. The
+aluminum-like material has Young's modulus 70 GPa and Poisson's ratio 0.33.
+The model uses small-strain linear elasticity, quadratic tetrahedra, and SI
+units. It demonstrates physical groups, sparse assembly, constraints,
+iterative solution, equilibrium checks, and stress recovery.
+
+For example, after building with the `gfortran-debug-shared` preset, run
+from the repository root on Windows:
+
+```powershell
+cmake --preset gfortran-debug-shared
+cmake --build --preset gfortran-debug-shared --target solid_bracket
+.\build\gfortran-debug-shared\examples\bin\solid_bracket.exe `
+    examples\solid_bracket.msh solid_bracket.vtu
+```
+
+The first argument is the mesh path; the optional second argument is the
+VTU output path, which is replaced if it already exists. The example reports
+the area-averaged loaded-face deflection, applied force, support reaction,
+and free-DOF residual. The applied force and reaction should be approximately
+-1600 N and +1600 N in y, respectively; the supplied mesh gives an
+area-mean y deflection of approximately -0.135 mm. The broad deflection
+check is a regression check, not an analytical reference. These checks do
+not establish mesh convergence or validate a particular stress peak.
+
+Open the VTU in ParaView. Use **Warp By Vector** with `displacement` and a
+visually useful scale factor (for example 100); the enlargement is only for
+display. Color by point `stress_von_mises` in Pa or by
+`displacement_magnitude` in meters. The file also contains the clamp and
+load surface elements: their cell stress values have
+`recovered_field_valid = 0` because recovery is performed on volume cells.
+To view only solid cells, apply **Threshold** to the *cell* array
+`recovered_field_valid`, selecting 1, before warping and coloring.
+Recovered tensors are averaged before principal and von Mises stresses are
+calculated; nodal averaging smooths gradients. The clamp edges can also
+produce stress singularities, so do not treat the largest displayed value as
+a mesh-independent design stress.
+
+The checked-in mesh requires neither Gmsh nor Python to run. To regenerate it
+or perform a refinement study, install the Gmsh Python package separately and
+run [`bracket_mesh.py`](examples/bracket_mesh.py). For example:
+
+```powershell
+python -m pip install gmsh
+python examples\bracket_mesh.py
+python examples\bracket_mesh.py --size 0.009 --output bracket_fine.msh
+.\build\gfortran-debug-shared\examples\bin\solid_bracket.exe `
+    bracket_fine.msh bracket_fine.vtu
+```
+
+The first mesh command replaces `examples\solid_bracket.msh`. `--size` is an
+approximate far-field element size in meters (default 0.012); the mesh is
+refined near the hole. Compare deflections and stresses away from singular
+edges on successively finer meshes before drawing engineering conclusions.
+
+### Imported 3D aluminum example
+
+[`butt_stock.f90`](examples/butt_stock.f90) imports
+[`Butt Stock.msh`](examples/Butt%20Stock.msh), fixes all translations on
+physical surface 582, and applies a uniform positive X traction on surface
+581 with a total resultant of 1 kN. It assumes millimetres and an isotropic
+aluminum material with E = 70,000 MPa and Poisson's ratio 0.33. Displacements
+are in mm and stresses are in MPa. The supplied mesh uses linear tetrahedra;
+these can be stiff in bending, so perform a mesh-convergence study before
+using results for design decisions. The example uses GMRES with LINALG's
+elasticity-aware algebraic multigrid preconditioner and checks the free-DOF
+residual and support reactions.
+
+After enabling examples, build `butt_stock` and run, for example on Windows:
+
+```powershell
+cmake --build --preset gfortran-debug-shared --target butt_stock
+.\build\gfortran-debug-shared\examples\bin\butt_stock.exe `
+    "examples\Butt Stock.msh" butt_stock.vtu
+```
+
+In ParaView, use **Warp By Vector** with `displacement` and color by point
+`stress_von_mises`. Increase the warp scale for visualization only. The VTU
+contains boundary cells, which do not have recovered volume stress: use a
+cell-data **Threshold** of 1 on `recovered_field_valid` to show the solid
+cells. Stress averaging smooths gradients, and the ideal fixed boundary can
+produce singular peaks. Force balance and solver convergence are checked, but
+do not establish mesh convergence or validate peak stress.
+
 Opt-in performance benchmarks and measurement guidance are described in the
 [benchmark guide](benchmarks/README.md).
