@@ -89,7 +89,7 @@ VTK XML output. Gmsh and ParaView are optional tools, not runtime dependencies.
 
 - CMake 3.24 or newer.
 - A Fortran 2018 compiler, a C compiler, and OpenMP support for Fortran.
-- `linalg` 4.1.0 or newer, `autodiff` 1.1 or newer, and `fem_solver` 3.6.0 or
+- `linalg` 4.2.0 or newer, `autodiff` 1.1 or newer, and `diffeq` 3.6.0 or
   newer. CMake uses installed packages when available and fetches compatible
   sources otherwise; fetching requires network access.
 - BLAS and LAPACK for the numerical backends. ARPACK can be used when
@@ -122,6 +122,12 @@ thread counts. If the linked BLAS is also threaded, configure its thread
 limit as well to avoid oversubscription. For concurrent independent solves,
 use separate mutable solver and assembly objects, ensure callbacks are
 thread-safe, and avoid creating competing thread pools.
+
+With GNU Fortran and oneMKL, set `MKL_NUM_THREADS=1` when you use a direct
+solver. LINALG 4.2.0 calls oneMKL from inside its own threads during the
+portable Cholesky factorization, and with this combination each factorization
+can leave threads and memory behind until a long analysis runs out of memory.
+Builds with Intel Fortran are not affected.
 
 ## Intel Fortran and large models
 
@@ -253,9 +259,10 @@ test data for design work. Units are N, mm and MPa.
 The motion is applied in adaptive increments, each started by a tangent
 predictor and solved by Newton iteration with LINALG's interface to the oneMKL
 PARDISO direct solver. LINALG builds that interface only when
-`LINALG_ENABLE_MKL_PARDISO` is on, which requires Intel Fortran (`ifx`) and
-oneMKL; otherwise the example is skipped. An installed LINALG must have been
-built with the same option. From an Intel oneAPI command prompt:
+`LINALG_ENABLE_MKL_PARDISO` is on, which requires oneMKL; otherwise the
+example is skipped. An installed LINALG must have been built with the same
+option. Intel Fortran (`ifx`) is shown here, from an Intel oneAPI command
+prompt:
 
 ```bat
 cmake -S . -B build\ifx-pardiso -G Ninja -DCMAKE_C_COMPILER=cl ^

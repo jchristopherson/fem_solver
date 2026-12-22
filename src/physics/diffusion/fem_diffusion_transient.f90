@@ -2,18 +2,29 @@
 ! SPDX-License-Identifier: MIT
 module fem_diffusion_transient
     !! BDF integration of the semidiscrete diffusion equations.
+    !!
+    !! The integrator evaluates the equations many times, often repeatedly at
+    !! one time while Newton's method converges. Linear operators depend only
+    !! on time, so the reduced matrices and load are kept between callbacks
+    !! and assembled again only when the time changes. Those that are known not
+    !! to vary with time are assembled once per solve.
     use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use linalg_sparse, only : csr_matrix, matmul
+    use fem_assembly, only : csr_pattern
     use diffeq, only : bdf, ode_container, ode_callback_error
     use fem_mesh, only : mesh
     use fem_constraints, only : constraint_manager
-    use fem_boundary_conditions, only : neumann_condition, robin_condition
+    use fem_boundary_conditions, only : neumann_condition, &
+        robin_condition, constant_boundary_value
     use fem_diffusion, only : scalar_diffusion_data, tensor_diffusion_data, &
         tensor_diffusion_data_3d, nonlinear_diffusion_data, &
         assemble_diffusion_capacity, assemble_diffusion_with_fields, &
         assemble_diffusion_with_tensor, assemble_diffusion_with_tensor_3d, &
-        assemble_nonlinear_diffusion, assemble_nonlinear_diffusion_residual
+        assemble_nonlinear_diffusion, assemble_nonlinear_diffusion_residual, &
+        constant_diffusion_data, cell_diffusion_data, &
+        constant_tensor_diffusion_data, cell_tensor_diffusion_data, &
+        constant_tensor_diffusion_data_3d, cell_tensor_diffusion_data_3d
     implicit none
     private
     public :: transient_diffusion_problem, solve_transient_diffusion
@@ -42,6 +53,14 @@ module fem_diffusion_transient
             !! Robin conditions.
         integer, allocatable :: boundary_degree, volume_degree
             !! Optional quadrature degrees.
+        logical :: constant_capacity = .false.
+            !! Declare that CAPACITY does not vary with time.
+        logical :: constant_conductivity = .false.
+            !! Declare that the linear conductivity and the Robin A and B
+            !! coefficients do not vary with time.
+        logical :: constant_load = .false.
+            !! Declare that SOURCE, the Neumann fluxes, and all Robin data do
+            !! not vary with time.
     end type
 
     type :: callback_context
@@ -52,6 +71,34 @@ module fem_diffusion_transient
             !! Fixed constraints, borrowed for the duration of a solve.
         character(:), allocatable :: message
             !! Last callback failure diagnostic.
+        logical :: constant_capacity = .false.
+            !! True when the capacity matrix does not vary with time.
+        logical :: constant_matrix = .false.
+            !! True when the linear diffusion matrix does not vary with time.
+        logical :: constant_load = .false.
+            !! True when the natural load and source do not vary with time.
+        logical :: has_capacity = .false.
+            !! True when CAPACITY is available.
+        logical :: has_matrix = .false.
+            !! True when MATRIX and OFFSET_FLUX are available.
+        logical :: has_load = .false.
+            !! True when LOAD is available.
+        real(real64) :: capacity_time = 0d0
+            !! Evaluation time of CAPACITY.
+        real(real64) :: matrix_time = 0d0
+            !! Evaluation time of MATRIX and OFFSET_FLUX.
+        real(real64) :: load_time = 0d0
+            !! Evaluation time of LOAD.
+        type(csr_matrix) :: capacity
+            !! Reduced capacity matrix.
+        type(csr_matrix) :: matrix
+            !! Reduced linear diffusion matrix.
+        real(real64), allocatable :: offset_flux(:)
+            !! Full diffusion matrix times the constraint offset.
+        real(real64), allocatable :: load(:)
+            !! Reduced load, including the effect of prescribed values.
+        type(csr_pattern) :: pattern
+            !! Sparsity structure shared by nonlinear tangents.
     end type
 
     type :: callback_argument
@@ -142,7 +189,9 @@ contains
         equations%fcn_aware => transient_rhs
         equations%sparse_jacobian_aware => transient_jacobian
         equations%sparse_mass_matrix_aware => transient_mass
-        call equations%set_is_mass_matrix_dependent(.true.)
+        call find_constant_operators(context)
+        call equations%set_is_mass_matrix_dependent( &
+            .not. context%constant_capacity)
         call solver%solve(equations,times,q,err=status,args=argument)
         if (status%error_flag /= 0 .or. &
             .not. solver%get_integration_successful()) then
@@ -211,7 +260,6 @@ contains
         class(*), optional, intent(in) :: args
             !! Per-solve callback context.
         real(real64), allocatable :: full(:), force(:), reduced(:)
-        type(csr_matrix) :: matrix
         character(:), allocatable :: error
         logical :: retry
 
@@ -224,24 +272,28 @@ contains
         type is (callback_argument)
             associate(ctx => args%context, p => args%context%problem, &
                 c => args%context%constraints)
-                call c%expand(q,full,error)
-                if (len(error) == 0) then
-                    if (allocated(p%nonlinear)) then
+                if (allocated(p%nonlinear)) then
+                    retry = .false.
+                    call c%expand(q,full,error)
+                    if (len(error) == 0) &
                         call assemble_nonlinear_diffusion_residual(p%model, &
                             p%nonlinear,p%source,full,p%field_name,time,force, &
                             error,p%neumann,p%robin,p%boundary_degree, &
                             p%volume_degree,retry)
-                        if (len(error) /= 0) then
-                            call set_failure(ctx,error,status,retry)
-                            return
-                        end if
-                        force = -force
-                    else
-                        call assemble_linear(p,time,matrix,force,error)
-                        if (len(error) == 0) force = force-matmul(matrix,full)
+                    if (len(error) /= 0) then
+                        call set_failure(ctx,error,status,retry)
+                        return
+                    end if
+                    call c%reduce_vector(-force,reduced,error)
+                else
+                    call update_operators(ctx,time,error)
+                    if (len(error) == 0) &
+                        reduced = ctx%load-matmul(ctx%matrix,q)
+                    if (len(error) == 0) then
+                        if (.not. all(ieee_is_finite(reduced))) &
+                            error = 'Diffusion right-hand side is not finite'
                     end if
                 end if
-                if (len(error) == 0) call c%reduce_vector(force,reduced,error)
                 if (len(error) /= 0) then
                     call set_failure(ctx,error,status,.false.)
                     return
@@ -280,18 +332,19 @@ contains
             associate(ctx => args%context, p => args%context%problem, &
                 c => args%context%constraints)
                 retry = .false.
-                call c%expand(q,full,error)
-                if (len(error) == 0) then
-                    if (allocated(p%nonlinear)) then
+                if (allocated(p%nonlinear)) then
+                    call c%expand(q,full,error)
+                    if (len(error) == 0) &
                         call assemble_nonlinear_diffusion(p%model,p%nonlinear, &
                             p%source,full,p%field_name,time,matrix,unused, &
                             error,p%neumann,p%robin,p%boundary_degree, &
-                            p%volume_degree,retry)
-                    else
-                        call assemble_linear(p,time,matrix,unused,error)
-                    end if
+                            p%volume_degree,retry,ctx%pattern)
+                    if (len(error) == 0) &
+                        call c%reduce_matrix(matrix,jac,error)
+                else
+                    call update_operators(ctx,time,error)
+                    if (len(error) == 0) jac = ctx%matrix
                 end if
-                if (len(error) == 0) call c%reduce_matrix(matrix,jac,error)
                 if (len(error) /= 0) then
                     call set_failure(ctx,error,status,retry)
                     return
@@ -304,7 +357,7 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine transient_mass(time, q, mass, status, args)
-        !! Assemble the consistent reduced capacity matrix at the current time.
+        !! Return the consistent reduced capacity matrix at the current time.
         real(real64), intent(in) :: time
             !! Evaluation time.
         real(real64), intent(in), dimension(:) :: q
@@ -327,25 +380,78 @@ contains
         type is (callback_argument)
             associate(ctx => args%context, p => args%context%problem, &
                 c => args%context%constraints)
-                call assemble_diffusion_capacity(p%model,p%capacity,time, &
-                    matrix,error,p%volume_degree)
-                if (len(error) == 0) call c%reduce_matrix(matrix,mass,error)
-                if (len(error) /= 0) &
-                    call set_failure(ctx,error,status,.false.)
+                if (.not. (ctx%has_capacity .and. (ctx%constant_capacity &
+                    .or. time == ctx%capacity_time))) then
+                    ctx%has_capacity = .false.
+                    call assemble_diffusion_capacity(p%model,p%capacity,time, &
+                        matrix,error,p%volume_degree)
+                    if (len(error) == 0) &
+                        call c%reduce_matrix(matrix,ctx%capacity,error)
+                    if (len(error) /= 0) then
+                        call set_failure(ctx,error,status,.false.)
+                        return
+                    end if
+                    ctx%capacity_time = time
+                    ctx%has_capacity = .true.
+                end if
+                mass = ctx%capacity
             end associate
         class default
             status%error_flag = callback_fatal
         end select
     end subroutine
 ! ------------------------------------------------------------------------------
-    subroutine assemble_linear(p, time, matrix, rhs, error)
+    subroutine update_operators(context, time, error)
+        !! Make the reduced matrix and load of a linear problem current.
+        type(callback_context), intent(inout) :: context
+            !! Operators to update, assembling only those that are out of date.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        type(csr_matrix) :: matrix
+        real(real64), allocatable :: force(:), zero(:), offset(:)
+        logical :: keep_matrix, keep_load
+
+        error = ''
+        keep_matrix = context%has_matrix .and. (context%constant_matrix .or. &
+            time == context%matrix_time)
+        keep_load = context%has_load .and. (context%constant_load .or. &
+            time == context%load_time)
+        ! The prescribed values make the load depend on the matrix as well.
+        if (keep_matrix .and. keep_load) return
+        context%has_load = .false.
+        context%has_matrix = keep_matrix
+        call assemble_linear(context%problem,time,keep_matrix,matrix,force, &
+            error)
+        if (len(error) /= 0) return
+        if (.not. keep_matrix) then
+            call context%constraints%reduce_matrix(matrix,context%matrix,error)
+            if (len(error) /= 0) return
+            allocate(zero(context%constraints%free_size()),source=0d0)
+            call context%constraints%expand(zero,offset,error)
+            if (len(error) /= 0) return
+            context%offset_flux = matmul(matrix,offset)
+            context%matrix_time = time
+            context%has_matrix = .true.
+        end if
+        force = force-context%offset_flux
+        call context%constraints%reduce_vector(force,context%load,error)
+        if (len(error) /= 0) return
+        context%load_time = time
+        context%has_load = .true.
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine assemble_linear(p, time, load_only, matrix, rhs, error)
         !! Assemble the chosen state-independent diffusion operator.
         type(transient_diffusion_problem), intent(in) :: p
             !! Validated problem data.
         real(real64), intent(in) :: time
             !! Evaluation time.
+        logical, intent(in) :: load_only
+            !! Skip the matrix when true.
         type(csr_matrix), intent(out) :: matrix
-            !! Full diffusion matrix on success.
+            !! Full diffusion matrix on success, empty for LOAD_ONLY.
         real(real64), allocatable, intent(out), dimension(:) :: rhs
             !! Full source and natural-load vector on success.
         character(:), allocatable, intent(out) :: error
@@ -354,17 +460,84 @@ contains
         if (allocated(p%conductivity)) then
             call assemble_diffusion_with_fields(p%model,p%conductivity, &
                 p%source,p%field_name,time,matrix,rhs,error,p%neumann, &
-                p%robin,p%boundary_degree,p%volume_degree)
+                p%robin,p%boundary_degree,p%volume_degree,load_only)
         else if (allocated(p%tensor)) then
             call assemble_diffusion_with_tensor(p%model,p%tensor,p%source, &
                 p%field_name,time,matrix,rhs,error,p%neumann,p%robin, &
-                p%boundary_degree,p%volume_degree)
+                p%boundary_degree,p%volume_degree,load_only)
         else
             call assemble_diffusion_with_tensor_3d(p%model,p%tensor_3d, &
                 p%source,p%field_name,time,matrix,rhs,error,p%neumann, &
-                p%robin,p%boundary_degree,p%volume_degree)
+                p%robin,p%boundary_degree,p%volume_degree,load_only)
         end if
     end subroutine
+! ------------------------------------------------------------------------------
+    subroutine find_constant_operators(context)
+        !! Combine the user's declarations with data of built-in types that
+        !! cannot vary with time.
+        type(callback_context), intent(inout) :: context
+            !! Context whose constant-operator flags are set.
+        logical :: fixed_matrix, fixed_load
+        integer :: i
+
+        associate(p => context%problem)
+            context%constant_capacity = p%constant_capacity .or. &
+                is_time_independent(p%capacity)
+            fixed_matrix = .false.
+            if (allocated(p%conductivity)) &
+                fixed_matrix = is_time_independent(p%conductivity)
+            if (allocated(p%tensor)) &
+                fixed_matrix = is_time_independent(p%tensor)
+            if (allocated(p%tensor_3d)) &
+                fixed_matrix = is_time_independent(p%tensor_3d)
+            fixed_load = is_time_independent(p%source)
+            if (allocated(p%neumann)) then
+                do i = 1, size(p%neumann)
+                    fixed_load = fixed_load .and. &
+                        is_time_independent(p%neumann(i)%flux)
+                end do
+            end if
+            if (allocated(p%robin)) then
+                do i = 1, size(p%robin)
+                    fixed_matrix = fixed_matrix .and. &
+                        is_time_independent(p%robin(i)%a) .and. &
+                        is_time_independent(p%robin(i)%b)
+                    fixed_load = fixed_load .and. &
+                        is_time_independent(p%robin(i)%b) .and. &
+                        is_time_independent(p%robin(i)%g)
+                end do
+            end if
+            context%constant_matrix = p%constant_conductivity .or. fixed_matrix
+            context%constant_load = p%constant_load .or. fixed_load
+        end associate
+    end subroutine
+! ------------------------------------------------------------------------------
+    logical function is_time_independent(data) result(fixed)
+        !! Recognize built-in data that does not depend on time.
+        class(*), optional, intent(in) :: data
+            !! Coefficient or boundary data. Types that extend a built-in type
+            !! may override its evaluation, so they are not recognized.
+            !! Unallocated data, which assembly rejects, counts as absent.
+
+        fixed = .false.
+        if (.not. present(data)) return
+        select type (data)
+        type is (constant_diffusion_data)
+            fixed = .true.
+        type is (cell_diffusion_data)
+            fixed = .true.
+        type is (constant_tensor_diffusion_data)
+            fixed = .true.
+        type is (cell_tensor_diffusion_data)
+            fixed = .true.
+        type is (constant_tensor_diffusion_data_3d)
+            fixed = .true.
+        type is (cell_tensor_diffusion_data_3d)
+            fixed = .true.
+        type is (constant_boundary_value)
+            fixed = .true.
+        end select
+    end function
 ! ------------------------------------------------------------------------------
     subroutine set_failure(context, message, status, retry)
         !! Pass a diagnostic through DIFFEQ's callback status interface.

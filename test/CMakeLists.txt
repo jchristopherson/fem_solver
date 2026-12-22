@@ -103,11 +103,16 @@ add_executable(fem_structural_bdf_solver_tests
 target_link_libraries(fem_structural_bdf_solver_tests PRIVATE ${PROJECT_NAME})
 add_test(NAME fem_structural_bdf_solver
     COMMAND fem_structural_bdf_solver_tests)
+add_executable(fem_direct_ode_solver_tests
+    fem_direct_ode_solver_tests.f90)
+target_link_libraries(fem_direct_ode_solver_tests PRIVATE ${PROJECT_NAME})
+add_test(NAME fem_direct_ode_solver
+    COMMAND fem_direct_ode_solver_tests)
 
 set_tests_properties(fem_mesh_io fem_boundary_conditions
     fem_elements_quadrature fem_assembly fem_linear_solvers fem_modal fem_constraints
     fem_nonlinear_solvers fem_generalized_alpha fem_ggl_dynamics
-    fem_structural_bdf_solver
+    fem_structural_bdf_solver fem_direct_ode_solver
     fem_mapping fem_diffusion
     fem_transient_diffusion
     fem_thermal_electrical fem_temperature_transfer
@@ -124,7 +129,7 @@ if(TARGET arpack)
     set_property(TEST fem_mesh_io fem_boundary_conditions
         fem_elements_quadrature fem_assembly fem_linear_solvers fem_modal fem_constraints
         fem_nonlinear_solvers fem_generalized_alpha fem_ggl_dynamics
-        fem_structural_bdf_solver
+        fem_structural_bdf_solver fem_direct_ode_solver
         fem_mapping fem_diffusion
         fem_transient_diffusion
         fem_thermal_electrical fem_temperature_transfer

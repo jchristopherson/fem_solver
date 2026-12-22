@@ -43,7 +43,7 @@ add_executable(shell_dynamics shell_dynamics.f90)
 target_link_libraries(shell_dynamics PRIVATE ${PROJECT_NAME})
 
 # The bellows factors its saddle-point tangents with LINALG's interface to
-# oneMKL PARDISO, which LINALG builds only on request and with Intel Fortran.
+# oneMKL PARDISO, which LINALG builds only on request.
 if(LINALG_ENABLE_MKL_PARDISO)
     add_executable(bellows hyperelasticity/bellows.f90)
     target_link_libraries(bellows PRIVATE ${PROJECT_NAME})

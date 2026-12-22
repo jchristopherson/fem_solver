@@ -420,7 +420,7 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine assemble_diffusion_with_fields(model, conductivity, source, &
         field_name, time, matrix, rhs, error, neumann, robin, boundary_degree, &
-        volume_degree)
+        volume_degree, load_only)
         !! Assemble steady diffusion with data evaluated at volume quadrature
         !! points. The boundary and mesh rules of assemble_diffusion apply.
         !! Outputs are empty on error.
@@ -452,15 +452,17 @@ contains
             !! Volume quadrature degree, 2 to 13; defaults to 4 for
             !! quadratic cells, otherwise 2. Quadratic cells require at least
             !! degree 4. Increase for nonpolynomial data.
+        logical, optional, intent(in) :: load_only
+            !! Skip the conductivity matrix and leave MATRIX empty when true.
 
         call assemble_diffusion_core(model, conductivity, source, field_name, &
             time, matrix, rhs, error, neumann, robin, boundary_degree, &
-            volume_degree, .false.)
+            volume_degree, .false., residual_only=load_only)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_diffusion_with_tensor(model, conductivity, source, &
         field_name, time, matrix, rhs, error, neumann, robin, boundary_degree, &
-        volume_degree)
+        volume_degree, load_only)
         !! Assemble planar diffusion with a symmetric positive-definite XY
         !! conductivity tensor evaluated at each volume quadrature point.
         !! The mesh, boundary and output contracts match assemble_diffusion.
@@ -488,16 +490,18 @@ contains
             !! Boundary quadrature degree; see assemble_diffusion.
         integer, optional, intent(in) :: volume_degree
             !! Volume quadrature degree; see assemble_diffusion_with_fields.
+        logical, optional, intent(in) :: load_only
+            !! Skip the conductivity matrix and leave MATRIX empty when true.
         type(constant_diffusion_data) :: unused_scalar
 
         call assemble_diffusion_core(model, unused_scalar, source, field_name, &
             time, matrix, rhs, error, neumann, robin, boundary_degree, &
-            volume_degree, .false., conductivity)
+            volume_degree, .false., conductivity, residual_only=load_only)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_diffusion_with_tensor_3d(model, conductivity, source, &
         field_name, time, matrix, rhs, error, neumann, robin, boundary_degree, &
-        volume_degree)
+        volume_degree, load_only)
         !! Assemble 3D diffusion with an XYZ conductivity tensor.
         !! The tensor must be symmetric positive definite at every volume
         !! quadrature point. Natural conditions target supported face cells.
@@ -526,11 +530,14 @@ contains
             !! Face quadrature degree; see assemble_diffusion.
         integer, optional, intent(in) :: volume_degree
             !! Volume quadrature degree; see assemble_diffusion_with_fields.
+        logical, optional, intent(in) :: load_only
+            !! Skip the conductivity matrix and leave MATRIX empty when true.
         type(constant_diffusion_data) :: unused_scalar
 
         call assemble_diffusion_core(model,unused_scalar,source,field_name, &
             time,matrix,rhs,error,neumann,robin,boundary_degree, &
-            volume_degree,.false.,tensor_3d=conductivity)
+            volume_degree,.false.,tensor_3d=conductivity, &
+            residual_only=load_only)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_nonlinear_diffusion(model, conductivity, source, &
@@ -794,7 +801,7 @@ contains
         class(scalar_diffusion_data), optional, intent(in) :: capacity
             !! When present, assemble a consistent capacity matrix instead.
         logical, optional, intent(in) :: residual_only
-            !! Assemble only the nonlinear residual when true.
+            !! Skip the global matrix and return only the vector when true.
         logical, optional, intent(out) :: retry
             !! True when a finite trial conductivity is nonpositive.
         type(diffusion_report), optional, intent(out) :: postprocess

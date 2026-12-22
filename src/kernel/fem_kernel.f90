@@ -19,5 +19,6 @@ module fem_kernel
     use fem_generalized_alpha
     use fem_bdf_dynamics
     use fem_structural_bdf_solver
+    use fem_direct_ode_solver
     use fem_ggl_dynamics
 end module

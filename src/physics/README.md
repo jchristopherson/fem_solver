@@ -222,7 +222,9 @@ to the existing BDF transient diffusion solver, using a fixed affine
 `constraint_manager` and a caller-configured `diffeq::bdf`. Temperatures and
 the source are in consistent physical units; for example, use W/(m K) for
 conductivity, J/(m^3 K) for capacity, W/m^3 for source, seconds for time, and
-kelvin for temperature. Planar problems are per unit thickness.
+kelvin for temperature. Planar problems are per unit thickness. The
+`constant_*` flags and the direct linear solver described under
+[transient diffusion](#transient-diffusion) apply here as well.
 
 Thermal `neumann_condition%flux` follows the diffusion convention
 $n\cdot(K\nabla T)$, which is the **negative** of outward physical heat flux.
@@ -697,7 +699,7 @@ match field-based diffusion assembly; no essential constraints are applied.
 ### Transient diffusion
 
 `solve_transient_diffusion` integrates
-$c(x,t)u_t-\nabla\cdot(K\nabla u)=f$ with DIFFEQ 3.4.1 BDF, using the
+$c(x,t)u_t-\nabla\cdot(K\nabla u)=f$ with DIFFEQ BDF, using the
 consistent capacity matrix and sparse Newton systems. Populate a
 `transient_diffusion_problem` with a mesh, `field_name`, positive `capacity`,
 `source`, and exactly one of scalar `conductivity`, planar `tensor`, 3D
@@ -723,12 +725,39 @@ previous output is cleared before each call. Check the returned error and
 `get_integration_successful()`; on failure both output arrays are
 unallocated. Callback diagnostics and BDF status codes are included in the
 error. A finite nonpositive nonlinear trial conductivity is marked
-recoverable by the callback, but DIFFEQ 3.4.1 propagates that failure to the
+recoverable by the callback, but DIFFEQ propagates that failure to the
 caller rather than automatically retrying it.
 
-The current implementation reassembles coefficients and natural loads on
-callback evaluations, including the capacity at each corrector evaluation;
-this permits time-dependent data but may be expensive for large models.
+Assembled capacity, conductivity and loads are kept and reused. Data that do
+not vary with time are assembled once per integration; other data are
+assembled once for each new time. The solver recognizes the built-in constant
+and cell-by-cell data by itself. For your own data types, set these components
+of `transient_diffusion_problem` when the data do not change with time (they
+may still vary in space):
+
+- `constant_capacity`: the capacity.
+- `constant_conductivity`: the conductivity or tensor and the Robin
+  coefficients `a` and `b`.
+- `constant_load`: the source, the Neumann data and all Robin data.
+
+The flags are promises that are not checked: a flag set on data that do vary
+gives wrong results. All are false by default. The last two have no effect
+with `nonlinear` conductivity, which is assembled for each trial state.
+
+DIFFEQ solves the linear systems of larger models with ILUT-preconditioned
+GMRES by default. A direct solver is usually faster for this problem:
+
+```fortran
+type(bdf) :: integrator
+
+call use_direct_ode_solver(integrator)
+call solve_transient_diffusion(problem,constraints,times,initial, &
+    integrator,output_times,values,error)
+```
+
+See the [kernel guide](../kernel/README.md) for its limits and the
+[measured times](../../benchmarks/BASELINE.md#transient-heat-conduction).
+
 Discontinuous time data may require separate integration intervals, with
 consistent initial states and any changed constraints rebuilt between calls.
 The [transient diffusion example](../../examples/transient_diffusion.f90)

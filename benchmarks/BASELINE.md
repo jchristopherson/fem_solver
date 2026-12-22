@@ -257,26 +257,49 @@ across other matrices and thread counts.
 
 These times compare DIFFEQ's default linear solver with
 `use_structural_bdf_solver` in `integrate_bdf_dynamics`. They were measured on
-the same machine with four OpenMP threads, linalg 4.1.0 and diffeq 3.6.0, in
-static release builds. "PARDISO" is Intel `ifx` with
+the same machine with diffeq 3.6.0, in static release builds. The beams used
+four OpenMP threads and linalg 4.1.0; the solids used eight threads and linalg
+4.2.0, whose portable factorization is much faster on solids. "PARDISO" is Intel `ifx` with
 `LINALG_ENABLE_MKL_PARDISO`; "portable" is GNU Fortran 15.2.0 with LINALG's own
-factorization. Each time is one run, in seconds. In each case the two solvers
+factorization. Each time is in seconds, from one run for beams and the faster
+of two for solids. In each case the two solvers
 used the same tolerances and their results agreed.
 
 | Model | BDF states | Default, PARDISO build | Condensed, PARDISO | Default, portable build | Condensed, portable |
 |---|---:|---:|---:|---:|---:|
 | Beam, 1,000 elements | 12,000 | 103.7 | 0.46 | 199.2 | 0.19 |
 | Beam, 16,667 elements | 200,004 | - | 6.6 | - | 3.9 |
-| Solid, 4 x 4 x 4 H20 | 2,160 | 2.5 | 1.4 | 1.6 | 1.5 |
-| Solid, 6 x 6 x 6 H20 | 6,552 | 9.6 | 4.9 | 9.4 | 17.1 |
-| Solid, 8 x 8 x 8 H20 | 14,688 | 33.3 | 15.5 | - | - |
+| Solid, 4 x 4 x 4 H20 | 2,160 | 2.3 | 1.0 | 1.5 | 0.6 |
+| Solid, 6 x 6 x 6 H20 | 6,552 | 12.0 | 5.1 | 9.2 | 3.3 |
+| Solid, 8 x 8 x 8 H20 | 14,688 | 41.1 | 15.8 | 30.1 | 12.0 |
 
 The beams are `benchmark_transient_beam`. A dash means not measured. The
 solids are a clamped unit cube of a soft material (`E = 100`, density 1),
 which is favorable to the default solver; they are not part of the benchmark
 programs. The shorter beam elements of a finer mesh, or a stiffer material,
 make the default solver's iteration counts grow, while the cost of a direct
-solve does not depend on them. On solids, fill-in makes the portable
-factorization the limiting cost.
+solve does not depend on them.
+
+## Transient heat conduction
+
+These times are for `benchmark_transient_thermal` on the same machine, with
+eight OpenMP threads, linalg 4.2.0 and diffeq 3.6.0, in static release builds.
+Each is the median of three runs in seconds (the faster of two for 20 x 20 x
+20). "Before" is the version that assembled the matrices again on every
+callback, run with GNU Fortran and DIFFEQ's default linear solver.
+"Portable" is GNU Fortran with `MKL_NUM_THREADS=1`; "PARDISO" is Intel `ifx`
+with `LINALG_ENABLE_MKL_PARDISO`.
+
+| H20 cells | Free equations | Before | Default, portable build | Direct, portable | Default, PARDISO build | Direct, PARDISO |
+|---|---:|---:|---:|---:|---:|---:|
+| 4 x 4 x 4 | 295 | 5.0 | 0.16 | 0.06 | 0.15 | 0.18 |
+| 8 x 8 x 8 | 2,223 | 36.9 | 1.0 | 0.55 | 1.4 | 0.54 |
+| 12 x 12 x 12 | 7,319 | 135.4 | 4.6 | 2.2 | 6.3 | 1.9 |
+| 16 x 16 x 16 | 17,119 | - | 12.3 | 6.8 | 14.7 | 5.0 |
+| 20 x 20 x 20 | 33,159 | - | 23.6 | 15.4 | 28.7 | 11.7 |
+
+A dash means not measured. All versions took the same number of steps, and
+their errors agreed. The data here do not vary with time, which is the best
+case for reusing the assembled matrices.
 
 See [README.md](README.md) for reproduction and timing boundaries.

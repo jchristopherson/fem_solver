@@ -32,6 +32,14 @@ module fem_thermal
             !! Spatial anisotropic thermal conductivity.
         character(:), allocatable :: field_name
             !! Temperature field name matched to boundary conditions.
+        logical :: constant_capacity = .false.
+            !! Declare that CAPACITY does not vary with time.
+        logical :: constant_conductivity = .false.
+            !! Declare that the conductivity and the Robin A and B
+            !! coefficients do not vary with time.
+        logical :: constant_load = .false.
+            !! Declare that SOURCE, the Neumann fluxes, and all Robin data do
+            !! not vary with time.
     end type
 contains
 ! ------------------------------------------------------------------------------
@@ -134,6 +142,9 @@ contains
         if (present(boundary_degree)) &
             diffusion%boundary_degree = boundary_degree
         if (present(volume_degree)) diffusion%volume_degree = volume_degree
+        diffusion%constant_capacity = problem%constant_capacity
+        diffusion%constant_conductivity = problem%constant_conductivity
+        diffusion%constant_load = problem%constant_load
         call solve_transient_diffusion(diffusion,constraints,times,initial, &
             solver,output_times,temperatures,error)
     end subroutine

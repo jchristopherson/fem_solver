@@ -5,6 +5,17 @@ module transient_test_data
     use iso_fortran_env, only : real64, int64
     use fem_physics, only : scalar_diffusion_data, nonlinear_diffusion_data
     implicit none
+    integer :: evaluations = 0
+        !! Number of COUNTED_DATA evaluations since the last reset.
+    type, extends(scalar_diffusion_data) :: counted_data
+        !! Coefficient base+rate*t that counts its evaluations.
+        real(real64) :: base = 1d0
+            !! Value at time zero.
+        real(real64) :: rate = 0d0
+            !! Rate of change with time.
+    contains
+        procedure :: evaluate => eval_counted
+    end type
     type, extends(scalar_diffusion_data) :: variable_capacity
         !! Capacity 1+t, with an optional callback failure.
         logical :: fail = .false.
@@ -20,6 +31,26 @@ module transient_test_data
         procedure :: evaluate => eval_conductivity
     end type
 contains
+    subroutine eval_counted(this,position,time,cell_index,cell_id,value,error)
+        !! Evaluate and count a coefficient that is linear in time.
+        class(counted_data), intent(in) :: this
+            !! Coefficient definition.
+        real(real64), intent(in) :: position(3)
+            !! Physical evaluation position.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        integer, intent(in) :: cell_index
+            !! Mesh cell position.
+        integer(int64), intent(in) :: cell_id
+            !! External cell identifier.
+        real(real64), intent(out) :: value
+            !! Coefficient value.
+        character(:), allocatable, intent(out) :: error
+            !! Empty success status.
+        evaluations = evaluations+1
+        value = this%base+this%rate*time
+        error = ''
+    end subroutine
     subroutine eval_capacity(this,position,time,cell_index,cell_id,value,error)
         !! Evaluate the time-dependent capacity or a requested failure.
         class(variable_capacity), intent(in) :: this
@@ -73,17 +104,21 @@ program fem_transient_diffusion_tests
     use iso_fortran_env, only : real64, int64
     use diffeq, only : bdf
     use fem_kernel, only : mesh, constraint_manager, cell_quadrilateral, &
-        cell_hexahedron, cell_line, constant_boundary_value
+        cell_hexahedron, cell_line, constant_boundary_value, &
+        use_direct_ode_solver
     use fem_physics, only : transient_diffusion_problem, &
         solve_transient_diffusion, constant_diffusion_data, &
         constant_tensor_diffusion_data, constant_tensor_diffusion_data_3d
-    use transient_test_data, only : variable_capacity, state_conductivity
+    use transient_test_data, only : variable_capacity, state_conductivity, &
+        counted_data, evaluations
     implicit none
 
     call test_decay(.false.)
     call test_decay(.true.)
     call test_nonlinear()
     call test_natural_flux()
+    call test_operator_reuse()
+    call test_varying_operators()
 contains
     subroutine test_decay(solid)
         !! Compare a one-free-node FE system with its exact exponential decay.
@@ -271,6 +306,131 @@ contains
         call require(error == '', 'natural flux integration: '//error)
         call require(abs(sum(values(:,3))/4d0-0.2d0) < 3d-5, &
             'transient flux conserves integrated capacity')
+    end subroutine
+
+    subroutine test_operator_reuse()
+        !! Declared constant data is assembled once and gives equal results.
+        type(transient_diffusion_problem) :: problem
+        type(constraint_manager) :: constraints
+        real(real64), allocatable :: reference(:,:), values(:,:)
+        integer :: single, which
+
+        call make_decay_problem(problem,constraints)
+        allocate(problem%capacity,source=constant_diffusion_data(1d0))
+        allocate(problem%conductivity,source=constant_diffusion_data(1d0))
+        allocate(problem%source,source=constant_diffusion_data(0.5d0))
+        call integrate(problem,constraints,.false.,reference)
+        do which = 1, 3
+            ! Count one coefficient at a time.
+            select case (which)
+            case (1)
+                deallocate(problem%capacity)
+                allocate(problem%capacity,source=counted_data(1d0))
+            case (2)
+                deallocate(problem%capacity)
+                allocate(problem%capacity,source=constant_diffusion_data(1d0))
+                deallocate(problem%conductivity)
+                allocate(problem%conductivity,source=counted_data(1d0))
+            case (3)
+                deallocate(problem%conductivity)
+                allocate(problem%conductivity, &
+                    source=constant_diffusion_data(1d0))
+                deallocate(problem%source)
+                allocate(problem%source,source=counted_data(0.5d0))
+            end select
+            problem%constant_capacity = .false.
+            problem%constant_conductivity = .false.
+            problem%constant_load = .false.
+            evaluations = 0
+            call integrate(problem,constraints,.false.,values)
+            call require(evaluations > 40, 'undeclared data is reevaluated')
+            call require(maxval(abs(values-reference)) < 1d-12, &
+                'undeclared constant data gives equal results')
+            problem%constant_capacity = which == 1
+            problem%constant_conductivity = which == 2
+            problem%constant_load = which == 3
+            evaluations = 0
+            call integrate(problem,constraints,.false.,values)
+            single = evaluations
+            call require(single > 0 .and. single <= 16, &
+                'declared constant data is evaluated once per point')
+            call require(maxval(abs(values-reference)) < 1d-12, &
+                'declared constant data gives equal results')
+        end do
+        call integrate(problem,constraints,.true.,values)
+        call require(maxval(abs(values-reference)) < 1d-6, &
+            'direct solver gives equal results')
+    end subroutine
+
+    subroutine test_varying_operators()
+        !! Each time-dependent coefficient is refreshed beside constant ones.
+        !!
+        !! With u=0.4+v at the free node, the unit square gives
+        !! (1/9)*dv/dt = -(2/3)*k*v+f/4.
+        type(transient_diffusion_problem) :: problem
+        type(constraint_manager) :: constraints
+        real(real64), allocatable :: values(:,:)
+        real(real64) :: exact
+        logical :: direct
+        integer :: i
+
+        do i = 1, 2
+            direct = i == 2
+            call make_decay_problem(problem,constraints)
+            allocate(problem%capacity,source=constant_diffusion_data(1d0))
+            allocate(problem%conductivity,source=counted_data(1d0,2d0))
+            allocate(problem%source,source=constant_diffusion_data(0d0))
+            call integrate(problem,constraints,direct,values)
+            exact = 0.4d0+exp(-6d0*(0.2d0+0.2d0**2))
+            call require(abs(values(1,3)-exact) < 3d-5, &
+                'conductivity is reevaluated over time')
+            deallocate(problem%conductivity,problem%source)
+            allocate(problem%conductivity,source=constant_diffusion_data(1d0))
+            allocate(problem%source,source=counted_data(0d0,8d0))
+            call integrate(problem,constraints,direct,values)
+            ! dv/dt = -6*v+18*t with v(0)=1.
+            exact = 0.4d0+3d0*0.2d0-0.5d0+1.5d0*exp(-1.2d0)
+            call require(abs(values(1,3)-exact) < 3d-5, &
+                'source is reevaluated over time')
+        end do
+    end subroutine
+
+    subroutine make_decay_problem(problem, constraints)
+        !! Build a unit square with one free node and no coefficients.
+        type(transient_diffusion_problem), intent(out) :: problem
+            !! Problem without capacity, conductivity, or source.
+        type(constraint_manager), intent(out) :: constraints
+            !! Constraints holding nodes 2 to 4 at 0.4.
+        character(:), allocatable :: error
+
+        call make_mesh(problem%model,.false.)
+        problem%field_name = 'u'
+        call constraints%initialize_relations(4,[2,3,4],spread(0.4d0,1,3), &
+            [1,1,1,1],[integer ::],[real(real64) ::],error)
+        call require(error == '', 'initialize decay constraints')
+    end subroutine
+
+    subroutine integrate(problem, constraints, direct, values)
+        !! Integrate the one-free-node problem to t=0.2 from u=1.4.
+        type(transient_diffusion_problem), intent(in) :: problem
+            !! Complete problem.
+        type(constraint_manager), intent(in) :: constraints
+            !! Prescribed values.
+        logical, intent(in) :: direct
+            !! True to use the direct linear solver.
+        real(real64), allocatable, intent(out) :: values(:,:)
+            !! Nodal values at three output times.
+        type(bdf) :: solver
+        real(real64), allocatable :: times(:)
+        character(:), allocatable :: error
+
+        call solver%set_absolute_tolerance(1d-9)
+        call solver%set_relative_tolerance(1d-8)
+        if (direct) call use_direct_ode_solver(solver)
+        call solve_transient_diffusion(problem,constraints, &
+            [0d0,0.1d0,0.2d0],[1.4d0,0.4d0,0.4d0,0.4d0],solver,times, &
+            values,error)
+        call require(error == '', 'one-node integration: '//error)
     end subroutine
 
     subroutine make_mesh(model, solid)

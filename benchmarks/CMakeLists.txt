@@ -5,7 +5,8 @@ set_target_properties(fem_benchmark_common PROPERTIES
 target_include_directories(fem_benchmark_common PUBLIC
     "${CMAKE_CURRENT_BINARY_DIR}/modules")
 
-foreach(name electrostatic thermal structural mixed large_electrostatic transient_beam)
+foreach(name electrostatic thermal structural mixed large_electrostatic
+    transient_beam transient_thermal)
     add_executable(benchmark_${name} benchmark_${name}.f90)
     target_link_libraries(benchmark_${name} PRIVATE fem_benchmark_common)
     set_target_properties(benchmark_${name} PROPERTIES

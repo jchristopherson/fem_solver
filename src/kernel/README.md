@@ -600,16 +600,30 @@ full system. It is meant only for `integrate_bdf_dynamics`; other equations
 make the integration fail with an error.
 
 The factorization is oneMKL PARDISO when LINALG is built with
-`LINALG_ENABLE_MKL_PARDISO`, and LINALG's portable one otherwise. The choice
-matters for solid meshes, whose factors fill in much more than those of
-beams:
-
-- Beams: use this solver with either factorization.
-- Solids with PARDISO: use this solver.
-- Solids with the portable factorization: use it for stiff problems. The
-  default can be faster otherwise, from a few thousand states upward.
-
+`LINALG_ENABLE_MKL_PARDISO`, and LINALG's portable one otherwise. With LINALG
+4.2, this solver was faster than the default with either factorization in every
+beam and solid measured. Factors of solid meshes fill in much more than those
+of beams, so its advantage shrinks and its memory use grows for large solids.
 See the [measured times](../../benchmarks/BASELINE.md#condensed-bdf-solver).
+
+`use_direct_ode_solver` is the counterpart for first-order equations
+`M*dq/dt = f(t,q)`, such as transient diffusion and heat transfer. It factors
+DIFFEQ's iteration matrix `c0*M - df/dq` by the same methods, keeps the
+symbolic analysis while the sparsity pattern is unchanged, and checks every
+solution against the original matrix. Call it on a `bdf` instance before the
+integration:
+
+```fortran
+call use_direct_ode_solver(integrator)
+```
+
+It suits meshes up to tens of thousands of free 3D equations. Beyond that, the
+memory for the factors grows faster than the mesh, so compare it with the
+default. See the
+[measured times](../../benchmarks/BASELINE.md#transient-heat-conduction).
+
+With GNU Fortran and oneMKL, set `MKL_NUM_THREADS=1` for both solvers; see
+[OpenMP and threading](../../README.md#openmp-and-threading).
 
 `integrate_bdf_ggl` instead uses DIFFEQ's stabilized index-1 GGL formulation
 for autonomous holonomic constraints `g(u)=0`. Extend

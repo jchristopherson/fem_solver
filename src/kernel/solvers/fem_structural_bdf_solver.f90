@@ -21,9 +21,9 @@ module fem_structural_bdf_solver
     use iso_fortran_env, only : real64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use linalg_sparse, only : csr_matrix, size, &
-        create_empty_csr_matrix, transpose, matmul, operator(+)
-    use linalg_errors, only : LA_NO_ERROR, LA_MATRIX_FORMAT_ERROR
-    use fem_sparse_factors, only : sparse_factors
+        create_empty_csr_matrix, matmul, operator(+)
+    use linalg_errors, only : LA_NO_ERROR
+    use fem_iteration_factors, only : iteration_factors, same_pattern
     use diffeq, only : bdf, sparse_linear_solver, DIFFEQ_SPARSE_SUCCESS, &
         DIFFEQ_SPARSE_NONCONVERGENCE, DIFFEQ_SPARSE_FAILURE
     implicit none
@@ -31,8 +31,6 @@ module fem_structural_bdf_solver
     public :: structural_bdf_solver
     public :: use_structural_bdf_solver
 
-    real(real64), parameter :: symmetry_tolerance = 1d-12
-        !! Largest mismatch, relative to the diagonal, treated as roundoff.
     integer, parameter :: max_refinements = 3
         !! Largest number of residual corrections per solve.
 
@@ -48,34 +46,25 @@ module fem_structural_bdf_solver
             !! Lower-left block K of the prepared matrix.
         type(csr_matrix) :: velocity_block
             !! Lower-right block D = c0*M+C of the prepared matrix.
-        type(csr_matrix) :: condensed
-            !! Displacement matrix K+c0*D on a symmetric sparsity pattern.
-        integer, allocatable :: row_indices(:)
-            !! Row pointers of the full pattern used to build the maps.
-        integer, allocatable :: column_indices(:)
-            !! Column indices of the full pattern used to build the maps.
+        type(csr_matrix) :: pattern
+            !! Last matrix used to build the maps; only its pattern is used.
         integer, allocatable :: block_position(:)
             !! Position of each structural entry in its own block: positive
             !! for STIFFNESS and negative for VELOCITY_BLOCK.
-        integer, allocatable :: condensed_position(:)
-            !! Position of each structural entry in CONDENSED.
-        integer, allocatable :: mirror(:)
-            !! Position of the transposed partner of each CONDENSED entry.
+        integer, allocatable :: stiffness_position(:)
+            !! Position of each STIFFNESS entry in the condensed matrix.
+        integer, allocatable :: velocity_position(:)
+            !! Position of each VELOCITY_BLOCK entry in the condensed matrix.
         real(real64) :: c0 = 0d0
             !! Leading BDF coefficient, including the step size.
-        type(sparse_factors) :: cholesky
-            !! Factors for symmetric positive definite matrices.
-        type(sparse_factors) :: lu
-            !! Factors for all other matrices.
-        logical :: use_cholesky = .false.
-            !! True when CHOLESKY holds the current factors.
+        type(iteration_factors) :: condensed
+            !! Displacement matrix K+c0*D and its factors.
         logical :: ready = .false.
             !! True when factors of the prepared matrix are available.
     contains
         procedure :: prepare => prepare_structural
         procedure :: solve => solve_structural
         procedure, private :: solve_condensed
-        procedure, private :: has_pattern
         procedure, private :: map_pattern
         procedure, private :: update_values
     end type
@@ -108,8 +97,7 @@ contains
             !! DIFFEQ status; failure means the matrix has another structure.
         logical, intent(out) :: reused
             !! Always false.
-        real(real64), allocatable :: symmetric(:), original(:)
-        logical :: valid, is_symmetric
+        logical :: valid
         integer :: flag
 
         reused = .false.
@@ -117,23 +105,12 @@ contains
         status = DIFFEQ_SPARSE_FAILURE
         call read_coefficient(a,this%c0,valid)
         if (.not. valid) return
-        if (.not. this%has_pattern(a)) call this%map_pattern(a)
+        if (.not. same_pattern(this%pattern,a)) call this%map_pattern(a)
         call this%update_values(a)
         status = DIFFEQ_SPARSE_SUCCESS
-
-        call symmetrize(this%condensed,this%mirror,symmetric,is_symmetric)
-        flag = LA_MATRIX_FORMAT_ERROR
-        if (is_symmetric) then
-            original = this%condensed%values
-            this%condensed%values = symmetric
-            call this%cholesky%factor(this%condensed,.true.,flag)
-            if (flag /= LA_NO_ERROR) this%condensed%values = original
-        end if
-        this%use_cholesky = flag == LA_NO_ERROR
         ! An unstable or follower-loaded structure can be indefinite or
-        ! nonsymmetric, which only the pivoted LU factorization can handle.
-        if (.not. this%use_cholesky) &
-            call this%lu%factor(this%condensed,.false.,flag)
+        ! nonsymmetric, which makes this use pivoted LU instead of Cholesky.
+        call this%condensed%factor(flag)
         if (flag /= LA_NO_ERROR) then
             status = DIFFEQ_SPARSE_NONCONVERGENCE
             return
@@ -201,11 +178,7 @@ contains
         allocate(dq(n))
         rhs = matmul(this%velocity_block,b(:n))
         rhs = rhs+b(n+1:)
-        if (this%use_cholesky) then
-            call this%cholesky%solve(rhs,dq,flag)
-        else
-            call this%lu%solve(rhs,dq,flag)
-        end if
+        call this%condensed%solve(rhs,dq,flag)
         if (flag /= LA_NO_ERROR) return
         x(:n) = dq
         x(n+1:) = this%c0*dq-b(:n)
@@ -245,41 +218,20 @@ contains
         valid = ieee_is_finite(c0) .and. c0 > 0d0
     end subroutine
 ! ------------------------------------------------------------------------------
-    logical function has_pattern(this, a)
-        !! Check whether the stored maps describe the pattern of a matrix.
-        class(structural_bdf_solver), intent(in) :: this
-            !! Solver with maps from an earlier matrix, if any.
-        type(csr_matrix), intent(in) :: a
-            !! Complete iteration matrix.
-
-        has_pattern = .false.
-        if (.not. allocated(this%row_indices)) return
-        if (size(this%row_indices) /= size(a%row_indices) .or. &
-            size(this%column_indices) /= size(a%column_indices)) return
-        has_pattern = all(this%row_indices == a%row_indices)
-        if (has_pattern) &
-            has_pattern = all(this%column_indices == a%column_indices)
-    end function
-! ------------------------------------------------------------------------------
     subroutine map_pattern(this, a)
         !! Build block and condensed patterns with their entry positions.
         class(structural_bdf_solver), intent(inout) :: this
             !! Solver receiving the patterns and maps.
         type(csr_matrix), intent(in) :: a
             !! Complete iteration matrix with verified kinematic rows.
-        type(csr_matrix) :: mirrored
-        integer, allocatable :: position(:)
         integer :: n, i, p, column, left, right, first, last
 
         n = size(a,1)/2
         first = a%row_indices(n+1)
         last = a%row_indices(2*n+1)-1
-        this%row_indices = a%row_indices
-        this%column_indices = a%column_indices
-        if (allocated(this%block_position)) deallocate( &
-            this%block_position,this%condensed_position)
-        allocate(this%block_position(first:last), &
-            this%condensed_position(first:last))
+        this%pattern = a
+        if (allocated(this%block_position)) deallocate(this%block_position)
+        allocate(this%block_position(first:last))
 
         left = count(a%column_indices(first:last) <= n)
         right = last-first+1-left
@@ -306,35 +258,12 @@ contains
             this%velocity_block%row_indices(i+1) = right+1
         end do
 
-        ! Unit values cannot cancel, so these sums give the union of the
-        ! block patterns and their transposes.
+        ! Unit values cannot cancel, so the sum gives the union of patterns.
         this%stiffness%values = 1d0
         this%velocity_block%values = 1d0
-        this%condensed = this%stiffness+this%velocity_block
-        mirrored = transpose(this%condensed)
-        this%condensed = this%condensed+mirrored
-
-        ! Transposing a matrix of positions tells where each partner is.
-        this%condensed%values = [(real(p,real64), &
-            p=1,size(this%condensed%values))]
-        mirrored = transpose(this%condensed)
-        if (allocated(this%mirror)) deallocate(this%mirror)
-        allocate(this%mirror(size(this%condensed%values)),position(n))
-        do i = 1, n
-            do p = this%condensed%row_indices(i), &
-                this%condensed%row_indices(i+1)-1
-                position(this%condensed%column_indices(p)) = p
-            end do
-            do p = mirrored%row_indices(i), mirrored%row_indices(i+1)-1
-                this%mirror(position(mirrored%column_indices(p))) = &
-                    nint(mirrored%values(p))
-            end do
-            do p = a%row_indices(n+i), a%row_indices(n+i+1)-1
-                column = a%column_indices(p)
-                if (column > n) column = column-n
-                this%condensed_position(p) = position(column)
-            end do
-        end do
+        call this%condensed%set_pattern(this%stiffness+this%velocity_block)
+        this%stiffness_position = this%condensed%locate(this%stiffness)
+        this%velocity_position = this%condensed%locate(this%velocity_block)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine update_values(this, a)
@@ -345,48 +274,20 @@ contains
             !! Complete iteration matrix.
         integer :: p, k
 
-        this%condensed%values = 0d0
+        this%condensed%matrix%values = 0d0
         do p = lbound(this%block_position,1), ubound(this%block_position,1)
-            k = this%condensed_position(p)
-            if (this%block_position(p) > 0) then
-                this%stiffness%values(this%block_position(p)) = a%values(p)
-                this%condensed%values(k) = this%condensed%values(k)+a%values(p)
+            k = this%block_position(p)
+            if (k > 0) then
+                this%stiffness%values(k) = a%values(p)
+                k = this%stiffness_position(k)
+                this%condensed%matrix%values(k) = &
+                    this%condensed%matrix%values(k)+a%values(p)
             else
-                this%velocity_block%values(-this%block_position(p)) = &
-                    a%values(p)
-                this%condensed%values(k) = this%condensed%values(k)+ &
-                    this%c0*a%values(p)
+                this%velocity_block%values(-k) = a%values(p)
+                k = this%velocity_position(-k)
+                this%condensed%matrix%values(k) = &
+                    this%condensed%matrix%values(k)+this%c0*a%values(p)
             end if
         end do
-    end subroutine
-! ------------------------------------------------------------------------------
-    subroutine symmetrize(matrix, mirror, symmetric, is_symmetric)
-        !! Average mirrored entries when they differ only by roundoff.
-        type(csr_matrix), intent(in) :: matrix
-            !! Square matrix with a symmetric sparsity pattern.
-        integer, intent(in) :: mirror(:)
-            !! Position of the transposed partner of each entry.
-        real(real64), allocatable, intent(out) :: symmetric(:)
-            !! Exactly symmetric values, defined only when IS_SYMMETRIC.
-        logical, intent(out) :: is_symmetric
-            !! True for a positive diagonal and roundoff-level asymmetry.
-        real(real64), allocatable :: scale(:)
-        integer :: i, p
-
-        is_symmetric = .false.
-        scale = matrix%extract_diagonal()
-        if (.not. all(scale > 0d0)) return
-        scale = sqrt(scale)
-        allocate(symmetric(size(mirror)))
-        do i = 1, size(matrix,1)
-            do p = matrix%row_indices(i), matrix%row_indices(i+1)-1
-                if (abs(matrix%values(p)-matrix%values(mirror(p))) > &
-                    symmetry_tolerance*scale(i)* &
-                    scale(matrix%column_indices(p))) return
-                symmetric(p) = 0.5d0*(matrix%values(p)+ &
-                    matrix%values(mirror(p)))
-            end do
-        end do
-        is_symmetric = .true.
     end subroutine
 end module

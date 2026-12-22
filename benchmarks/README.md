@@ -15,6 +15,7 @@ Large meshes may require substantial memory and solver time:
 | `benchmark_mixed` | Q8 shell strip with a conforming beam stiffener; static and first modal solution. | 12 shell and 24 beam cells |
 | `benchmark_large_electrostatic` | Q4 capacitor with a repeated reduced CSR operator workload and an ILUT-preconditioned GMRES solve. | 320 x 320 cells, 102,399 free equations |
 | `benchmark_transient_beam` | Clamped Timoshenko beam with an axial vibration; fixed-step generalized-alpha and adaptive structural BDF. | 16,667 beam cells, 100,002 free structural equations |
+| `benchmark_transient_thermal` | Unit-cube H20 solid; decay of `sin(pi*x)` with adaptive BDF, using DIFFEQ's default linear solver and the direct solver. | 4 x 4 x 4 cells |
 
 The structural and mixed strips are clamped at x=0, with normal rotations
 constrained to remove massless drilling DOFs in the modal solve. The mixed
@@ -70,6 +71,13 @@ modal frequency, over all DOFs at the final time. Assembly and each
 integration are timed separately; integrations include their internal matrix
 setup, solves, and output processing. Check available memory before increasing
 either large benchmark's size, particularly on a shared machine.
+
+The transient thermal case integrates the same problem twice, first with
+DIFFEQ's default linear solver and then with `use_direct_ode_solver`. Both use
+relative tolerance `1e-6` and absolute tolerance `1e-8` and are checked
+against the analytical decay at time 0.1. Each time covers the whole
+integration, including assembly. DIFFEQ does not count the factorizations of a
+custom solver, so that count is zero for the direct solver.
 
 Assembly timings include element integration, accumulation, and CSR
 finalization; the existing APIs do not expose separate phase timings.

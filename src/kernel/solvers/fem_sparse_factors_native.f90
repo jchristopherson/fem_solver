@@ -53,7 +53,7 @@ contains
         ! The better ordering depends on the mesh. Cholesky reports its fill
         ! before factoring, so nested dissection is kept only if it helps.
         if (positive_definite) then
-            call candidate%analyze(matrix,candidate_flag,ordering='nd', &
+            call candidate%analyze(matrix,candidate_flag,ordering='mlnd', &
                 matrix_type=matrix_type)
             if (candidate_flag == LA_NO_ERROR) then
                 current = this%solver%get_diagnostics()
