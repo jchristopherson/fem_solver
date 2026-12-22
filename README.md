@@ -89,7 +89,7 @@ VTK XML output. Gmsh and ParaView are optional tools, not runtime dependencies.
 
 - CMake 3.24 or newer.
 - A Fortran 2018 compiler, a C compiler, and OpenMP support for Fortran.
-- `linalg` 4.2.0 or newer, `autodiff` 1.1 or newer, and `diffeq` 3.6.0 or
+- `linalg` 4.2.1 or newer, `autodiff` 1.1 or newer, and `diffeq` 3.6.0 or
   newer. CMake uses installed packages when available and fetches compatible
   sources otherwise; fetching requires network access.
 - BLAS and LAPACK for the numerical backends. ARPACK can be used when
@@ -123,11 +123,9 @@ limit as well to avoid oversubscription. For concurrent independent solves,
 use separate mutable solver and assembly objects, ensure callbacks are
 thread-safe, and avoid creating competing thread pools.
 
-With GNU Fortran and oneMKL, set `MKL_NUM_THREADS=1` when you use a direct
-solver. LINALG 4.2.0 calls oneMKL from inside its own threads during the
-portable Cholesky factorization, and with this combination each factorization
-can leave threads and memory behind until a long analysis runs out of memory.
-Builds with Intel Fortran are not affected.
+LINALG 4.2.1 is the oldest supported version because earlier ones, when built
+with GNU Fortran and oneMKL, leave threads and memory behind after each
+portable Cholesky factorization.
 
 ## Intel Fortran and large models
 

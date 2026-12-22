@@ -16,6 +16,7 @@ Large meshes may require substantial memory and solver time:
 | `benchmark_large_electrostatic` | Q4 capacitor with a repeated reduced CSR operator workload and an ILUT-preconditioned GMRES solve. | 320 x 320 cells, 102,399 free equations |
 | `benchmark_transient_beam` | Clamped Timoshenko beam with an axial vibration; fixed-step generalized-alpha and adaptive structural BDF. | 16,667 beam cells, 100,002 free structural equations |
 | `benchmark_transient_thermal` | Unit-cube H20 solid; decay of `sin(pi*x)` with adaptive BDF, using DIFFEQ's default linear solver and the direct solver. | 4 x 4 x 4 cells |
+| `benchmark_thermal_integrators` | Unit-cube H20 solid; BDF and Rosenbrock with three heat loads and four tolerances. | 4 x 4 x 4 cells |
 
 The structural and mixed strips are clamped at x=0, with normal rotations
 constrained to remove massless drilling DOFs in the modal solve. The mixed
@@ -78,6 +79,21 @@ relative tolerance `1e-6` and absolute tolerance `1e-8` and are checked
 against the analytical decay at time 0.1. Each time covers the whole
 integration, including assembly. DIFFEQ does not count the factorizations of a
 custom solver, so that count is zero for the direct solver.
+
+The thermal integrator case compares DIFFEQ's BDF and Rosenbrock integrators,
+both with `use_direct_ode_solver`. It starts from `sin(pi*x)` and applies no
+source (`decay`), a source of `10*sin(60*t)` (`smooth`), or a source of 20 for
+0.025 <= t < 0.045 and from t = 0.075 (`pulses`). Output is requested every
+0.01 up to 0.1, and the absolute tolerance is a tenth of the relative one. The
+reported error is the largest nodal difference at any output time from a BDF
+solution with relative tolerance `1e-10`, so it excludes the mesh error. The
+result is printed as comma-separated values. Computing the reference takes
+longer than the runs it checks.
+
+In short, Rosenbrock was fastest for the pure decay and usually the more
+accurate of the two at a given tolerance, while BDF was faster for the smooth
+load at tight tolerances. See
+[the measurements](BASELINE.md#bdf-and-rosenbrock).
 
 Assembly timings include element integration, accumulation, and CSR
 finalization; the existing APIs do not expose separate phase timings.

@@ -610,8 +610,8 @@ See the [measured times](../../benchmarks/BASELINE.md#condensed-bdf-solver).
 `M*dq/dt = f(t,q)`, such as transient diffusion and heat transfer. It factors
 DIFFEQ's iteration matrix `c0*M - df/dq` by the same methods, keeps the
 symbolic analysis while the sparsity pattern is unchanged, and checks every
-solution against the original matrix. Call it on a `bdf` instance before the
-integration:
+solution against the original matrix. Call it on a `bdf` or `rosenbrock`
+instance before the integration:
 
 ```fortran
 call use_direct_ode_solver(integrator)
@@ -621,9 +621,6 @@ It suits meshes up to tens of thousands of free 3D equations. Beyond that, the
 memory for the factors grows faster than the mesh, so compare it with the
 default. See the
 [measured times](../../benchmarks/BASELINE.md#transient-heat-conduction).
-
-With GNU Fortran and oneMKL, set `MKL_NUM_THREADS=1` for both solvers; see
-[OpenMP and threading](../../README.md#openmp-and-threading).
 
 `integrate_bdf_ggl` instead uses DIFFEQ's stabilized index-1 GGL formulation
 for autonomous holonomic constraints `g(u)=0`. Extend

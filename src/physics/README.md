@@ -218,12 +218,14 @@ constraint tools before solving the assembled system.
 
 For transient problems, also set `capacity` to volumetric heat capacity
 $\rho c_p$ and call `solve_transient_thermal`. It delegates time integration
-to the existing BDF transient diffusion solver, using a fixed affine
-`constraint_manager` and a caller-configured `diffeq::bdf`. Temperatures and
+to the existing transient diffusion solver, using a fixed affine
+`constraint_manager` and a caller-configured `diffeq` integrator, either `bdf`
+or `rosenbrock`. Temperatures and
 the source are in consistent physical units; for example, use W/(m K) for
 conductivity, J/(m^3 K) for capacity, W/m^3 for source, seconds for time, and
 kelvin for temperature. Planar problems are per unit thickness. The
-`constant_*` flags and the direct linear solver described under
+`constant_*` flags, the direct linear solver and the
+[choice of integrator](#choosing-bdf-or-rosenbrock) described under
 [transient diffusion](#transient-diffusion) apply here as well.
 
 Thermal `neumann_condition%flux` follows the diffusion convention
@@ -699,8 +701,8 @@ match field-based diffusion assembly; no essential constraints are applied.
 ### Transient diffusion
 
 `solve_transient_diffusion` integrates
-$c(x,t)u_t-\nabla\cdot(K\nabla u)=f$ with DIFFEQ BDF, using the
-consistent capacity matrix and sparse Newton systems. Populate a
+$c(x,t)u_t-\nabla\cdot(K\nabla u)=f$ with DIFFEQ's BDF or
+Rosenbrock integrator, using the consistent capacity matrix and sparse Newton systems. Populate a
 `transient_diffusion_problem` with a mesh, `field_name`, positive `capacity`,
 `source`, and exactly one of scalar `conductivity`, planar `tensor`, 3D
 `tensor_3d`, or state-dependent scalar `nonlinear` conductivity. Optional
@@ -709,7 +711,7 @@ rules. Capacity, conductivity, source and boundary data are evaluated at
 the current time; capacity is independent of the state.
 
 Pass an initialized kernel `constraint_manager`, initial nodal values, a
-caller-configured `diffeq::bdf`, and strictly increasing finite times.
+caller-configured `diffeq` integrator (`bdf` or `rosenbrock`), and strictly increasing finite times.
 Constraints are **fixed affine relations** for the whole integration,
 including prescribed values; time-dependent essential conditions are not
 implemented. The initial state must satisfy them, and at least one free
@@ -718,12 +720,12 @@ pure-Neumann problem: the initial condition determines its mean. A fixed
 constraint transform $u=g+Cq$ gives $C^TMC\,\dot q=C^T(f-Ku)$.
 
 With exactly two times, the output contains the initial state and accepted
-BDF points through the final time. With more than two, output is interpolated
+points through the final time. With more than two, output is interpolated
 at the supplied times. `output_times` has one entry per solution and
-`values(:,i)` contains the full nodal state at that time. The BDF object's
+`values(:,i)` contains the full nodal state at that time. The integrator's
 previous output is cleared before each call. Check the returned error and
 `get_integration_successful()`; on failure both output arrays are
-unallocated. Callback diagnostics and BDF status codes are included in the
+unallocated. Callback diagnostics and DIFFEQ status codes are included in the
 error. A finite nonpositive nonlinear trial conductivity is marked
 recoverable by the callback, but DIFFEQ propagates that failure to the
 caller rather than automatically retrying it.
@@ -757,6 +759,30 @@ call solve_transient_diffusion(problem,constraints,times,initial, &
 
 See the [kernel guide](../kernel/README.md) for its limits and the
 [measured times](../../benchmarks/BASELINE.md#transient-heat-conduction).
+
+#### Choosing BDF or Rosenbrock
+
+Declare the integrator as `type(rosenbrock)` instead of `type(bdf)` to use
+DIFFEQ's Rosenbrock method; the calls are the same. BDF reuses each
+factorization over several steps and accepts every problem. Rosenbrock factors
+the matrix at every step but takes fewer, larger steps, restarts at full order
+after a sudden change, and needs no Newton iterations.
+
+| Situation | Suggested integrator |
+|---|---|
+| General use, or unsure | BDF |
+| Capacity that varies with time | BDF (required) |
+| Smooth decay toward a steady state | Rosenbrock |
+| Loads switched on and off, moderate tolerance | Either; Rosenbrock is usually more accurate at the same tolerance |
+| Smoothly varying loads, tight tolerance (`1e-5` or less) | BDF |
+
+Rosenbrock needs a capacity that is known not to vary with time: use built-in
+constant or cell-by-cell data, or set `constant_capacity`. Otherwise the solver
+returns an error. Rosenbrock also estimates the time derivative of the loads
+with a small forward difference, so it evaluates time-dependent data just after
+the start of each step. These suggestions come from
+[measurements](../../benchmarks/BASELINE.md#bdf-and-rosenbrock) of linear
+problems; nonlinear conductivity was tested for correctness but not timed.
 
 Discontinuous time data may require separate integration intervals, with
 consistent initial states and any changed constraints rebuilt between calls.

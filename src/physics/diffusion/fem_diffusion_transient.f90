@@ -1,7 +1,7 @@
 ! Copyright (c) 2026 Jason Christopherson
 ! SPDX-License-Identifier: MIT
 module fem_diffusion_transient
-    !! BDF integration of the semidiscrete diffusion equations.
+    !! Time integration of the semidiscrete diffusion equations.
     !!
     !! The integrator evaluates the equations many times, often repeatedly at
     !! one time while Newton's method converges. Linear operators depend only
@@ -12,7 +12,7 @@ module fem_diffusion_transient
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use linalg_sparse, only : csr_matrix, matmul
     use fem_assembly, only : csr_pattern
-    use diffeq, only : bdf, ode_container, ode_callback_error
+    use diffeq, only : ode_integrator, bdf, rosenbrock, ode_container, ode_callback_error
     use fem_mesh, only : mesh
     use fem_constraints, only : constraint_manager
     use fem_boundary_conditions, only : neumann_condition, &
@@ -110,7 +110,11 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine solve_transient_diffusion(problem, constraints, times, initial, &
         solver, output_times, values, error)
-        !! Integrate using a caller-configured DIFFEQ BDF instance.
+        !! Integrate using a caller-configured DIFFEQ integrator.
+        !!
+        !! BDF accepts all problems. ROSENBROCK requires a capacity that is
+        !! known not to vary with time, because DIFFEQ forms its sparse mass
+        !! matrix only once. Other integrators are rejected.
         type(transient_diffusion_problem), target, intent(in) :: problem
             !! Diffusion data, valid throughout the solve.
         type(constraint_manager), target, intent(in) :: constraints
@@ -119,8 +123,9 @@ contains
             !! Increasing integration time grid.
         real(real64), intent(in), dimension(:) :: initial
             !! Constraint-consistent initial state.
-        type(bdf), intent(inout) :: solver
-            !! BDF controls and diagnostics; its previous output is cleared.
+        class(ode_integrator), intent(inout) :: solver
+            !! BDF or ROSENBROCK controls and diagnostics; its previous output
+            !! is cleared.
         real(real64), allocatable, intent(out), dimension(:) :: output_times
             !! Output times, unallocated on failure.
         real(real64), allocatable, intent(out), dimension(:,:) :: values
@@ -190,13 +195,26 @@ contains
         equations%sparse_jacobian_aware => transient_jacobian
         equations%sparse_mass_matrix_aware => transient_mass
         call find_constant_operators(context)
+        select type (solver)
+        class is (bdf)
+        class is (rosenbrock)
+            if (.not. context%constant_capacity) then
+                error = 'The Rosenbrock integrator requires a capacity that '// &
+                    'does not vary with time; set constant_capacity if this '// &
+                    'is true of the data, or use BDF'
+                return
+            end if
+        class default
+            error = 'Transient diffusion requires a BDF or Rosenbrock integrator'
+            return
+        end select
         call equations%set_is_mass_matrix_dependent( &
             .not. context%constant_capacity)
         call solver%solve(equations,times,q,err=status,args=argument)
         if (status%error_flag /= 0 .or. &
             .not. solver%get_integration_successful()) then
             write(code,'(i0)') status%error_flag
-            error = 'Transient BDF integration failed (status '//trim(code)//')'
+            error = 'Transient integration failed (status '//trim(code)//')'
             if (status%error_flag == callback_fatal .or. &
                 status%error_flag == callback_retry) then
                 if (len(context%message) > 0) &
@@ -208,31 +226,31 @@ contains
         end if
         result = solver%get_solution()
         if (size(result,2) /= size(q)+1 .or. size(result,1) < 2) then
-            error = 'BDF returned an invalid solution shape'
+            error = 'Integrator returned an invalid solution shape'
             return
         end if
         if (size(times) > 2) then
             if (size(result,1) /= size(times)) then
-                error = 'BDF did not return every requested time'
+                error = 'Integrator did not return every requested time'
                 return
             end if
             if (any(result(:,1) /= times)) then
-                error = 'BDF returned unexpected output times'
+                error = 'Integrator returned unexpected output times'
                 return
             end if
         end if
         if (.not. all(ieee_is_finite(result))) then
-            error = 'BDF returned nonfinite solution data'
+            error = 'Integrator returned nonfinite solution data'
             return
         end if
         if (any(result(2:,1) <= result(:size(result,1)-1,1))) then
-            error = 'BDF returned non-increasing output times'
+            error = 'Integrator returned non-increasing output times'
             return
         end if
         if (result(1,1) /= times(1) .or. &
             abs(result(size(result,1),1)-times(size(times))) > &
             64d0*epsilon(1d0)*max(1d0,abs(times(size(times))))) then
-            error = 'BDF did not return the full integration interval'
+            error = 'Integrator did not return the full integration interval'
             return
         end if
         allocate(result_times(size(result,1)), &

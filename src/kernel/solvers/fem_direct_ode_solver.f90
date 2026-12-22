@@ -13,12 +13,23 @@ module fem_direct_ode_solver
     use linalg_sparse, only : csr_matrix, size, matmul
     use linalg_errors, only : LA_NO_ERROR
     use fem_iteration_factors, only : iteration_factors, same_pattern
-    use diffeq, only : bdf, sparse_linear_solver, DIFFEQ_SPARSE_SUCCESS, &
-        DIFFEQ_SPARSE_NONCONVERGENCE, DIFFEQ_SPARSE_FAILURE
+    use diffeq, only : bdf, rosenbrock, sparse_linear_solver, &
+        DIFFEQ_SPARSE_SUCCESS, DIFFEQ_SPARSE_NONCONVERGENCE, &
+        DIFFEQ_SPARSE_FAILURE
     implicit none
     private
     public :: direct_ode_solver
     public :: use_direct_ode_solver
+
+    interface use_direct_ode_solver
+        !! Make an integrator solve its linear systems by factorization.
+        !!
+        !! Call this before the time integration. It replaces any earlier
+        !! linear solver choice; clear_custom_sparse_solver restores DIFFEQ's
+        !! built-in selection.
+        module procedure :: use_direct_bdf
+        module procedure :: use_direct_rosenbrock
+    end interface
 
     integer, parameter :: max_refinements = 3
         !! Largest number of residual corrections per solve.
@@ -44,14 +55,20 @@ module fem_direct_ode_solver
     end type
 contains
 ! ------------------------------------------------------------------------------
-    subroutine use_direct_ode_solver(integrator)
-        !! Make an integrator solve its linear systems by factorization.
-        !!
-        !! Call this before the time integration. It replaces any earlier
-        !! linear solver choice; clear_custom_sparse_solver restores DIFFEQ's
-        !! built-in selection.
+    subroutine use_direct_bdf(integrator)
+        !! Install the direct solver in a BDF integrator.
         class(bdf), intent(inout) :: integrator
             !! BDF integrator to configure; it owns the installed solver.
+        class(sparse_linear_solver), allocatable :: linear
+
+        allocate(direct_ode_solver :: linear)
+        call integrator%set_custom_sparse_solver(linear)
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine use_direct_rosenbrock(integrator)
+        !! Install the direct solver in a Rosenbrock integrator.
+        class(rosenbrock), intent(inout) :: integrator
+            !! Integrator to configure; it owns the installed solver.
         class(sparse_linear_solver), allocatable :: linear
 
         allocate(direct_ode_solver :: linear)

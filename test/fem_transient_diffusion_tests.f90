@@ -102,7 +102,7 @@ end module
 program fem_transient_diffusion_tests
     !! Verify transient diffusion integration and callback behavior.
     use iso_fortran_env, only : real64, int64
-    use diffeq, only : bdf
+    use diffeq, only : bdf, rosenbrock, runge_kutta_45
     use fem_kernel, only : mesh, constraint_manager, cell_quadrilateral, &
         cell_hexahedron, cell_line, constant_boundary_value, &
         use_direct_ode_solver
@@ -119,6 +119,7 @@ program fem_transient_diffusion_tests
     call test_natural_flux()
     call test_operator_reuse()
     call test_varying_operators()
+    call test_rosenbrock()
 contains
     subroutine test_decay(solid)
         !! Compare a one-free-node FE system with its exact exponential decay.
@@ -393,6 +394,79 @@ contains
             call require(abs(values(1,3)-exact) < 3d-5, &
                 'source is reevaluated over time')
         end do
+    end subroutine
+
+    subroutine test_rosenbrock()
+        !! Rosenbrock integrates varying loads and nonlinear conductivity, and
+        !! is rejected when the capacity may vary.
+        type(transient_diffusion_problem) :: problem
+        type(constraint_manager) :: constraints
+        type(rosenbrock) :: solver
+        type(runge_kutta_45) :: explicit
+        real(real64), allocatable :: times(:), values(:,:)
+        real(real64) :: exact
+        real(real64), parameter :: initial(4) = [1.4d0,0.4d0,0.4d0,0.4d0]
+        real(real64), parameter :: grid(3) = [0d0,0.1d0,0.2d0]
+        character(:), allocatable :: error
+        integer :: i
+
+        call solver%set_absolute_tolerance(1d-9)
+        call solver%set_relative_tolerance(1d-8)
+        do i = 1, 2
+            if (i == 2) call use_direct_ode_solver(solver)
+            call make_decay_problem(problem,constraints)
+            allocate(problem%capacity,source=constant_diffusion_data(1d0))
+            allocate(problem%conductivity,source=counted_data(1d0,2d0))
+            allocate(problem%source,source=constant_diffusion_data(0d0))
+            call solve_transient_diffusion(problem,constraints,grid,initial, &
+                solver,times,values,error)
+            call require(error == '', 'Rosenbrock conductivity: '//error)
+            exact = 0.4d0+exp(-6d0*(0.2d0+0.2d0**2))
+            call require(abs(values(1,3)-exact) < 1d-6, &
+                'Rosenbrock follows a varying conductivity')
+            deallocate(problem%conductivity,problem%source)
+            allocate(problem%conductivity,source=constant_diffusion_data(1d0))
+            allocate(problem%source,source=counted_data(0d0,8d0))
+            call solve_transient_diffusion(problem,constraints, &
+                [0d0,0.2d0],initial,solver,times,values,error)
+            call require(error == '', 'Rosenbrock source: '//error)
+            exact = 0.4d0+3d0*0.2d0-0.5d0+1.5d0*exp(-1.2d0)
+            call require(size(times) > 2 .and. &
+                abs(values(1,size(times))-exact) < 1d-6, &
+                'Rosenbrock follows a varying source')
+            deallocate(problem%conductivity,problem%source)
+            allocate(state_conductivity :: problem%nonlinear)
+            allocate(problem%source,source=constant_diffusion_data(0d0))
+            call constraints%initialize_relations(4,[2,3,4],spread(0d0,1,3), &
+                [1,1,1,1],[integer ::],[real(real64) ::],error)
+            call require(error == '', 'Rosenbrock nonlinear constraints')
+            call solve_transient_diffusion(problem,constraints, &
+                [0d0,0.05d0,0.1d0],[1d0,0d0,0d0,0d0],solver,times,values, &
+                error)
+            call require(error == '', 'Rosenbrock nonlinear: '//error)
+            exact = 12d0*exp(-1.2d0)/(12d0+2.25d0*(1d0-exp(-1.2d0)))
+            call require(abs(values(1,3)-exact) < 1d-6, &
+                'Rosenbrock nonlinear decay')
+        end do
+
+        call make_decay_problem(problem,constraints)
+        allocate(problem%capacity,source=counted_data(1d0))
+        allocate(problem%conductivity,source=constant_diffusion_data(1d0))
+        allocate(problem%source,source=constant_diffusion_data(0d0))
+        call solve_transient_diffusion(problem,constraints,grid,initial, &
+            solver,times,values,error)
+        call require(index(error,'constant_capacity') > 0 .and. &
+            .not. allocated(values), 'Rosenbrock rejects a varying capacity')
+        problem%constant_capacity = .true.
+        call solve_transient_diffusion(problem,constraints,grid,initial, &
+            solver,times,values,error)
+        call require(error == '', 'Rosenbrock declared capacity: '//error)
+        call require(abs(values(1,3)-0.4d0-exp(-1.2d0)) < 1d-6, &
+            'Rosenbrock accepts a capacity declared constant')
+        call solve_transient_diffusion(problem,constraints,grid,initial, &
+            explicit,times,values,error)
+        call require(index(error,'BDF or Rosenbrock') > 0, &
+            'reject other integrators')
     end subroutine
 
     subroutine make_decay_problem(problem, constraints)

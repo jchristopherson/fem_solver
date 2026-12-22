@@ -4,7 +4,7 @@ module fem_thermal
     !! Thermal conduction and transient heat transfer.
     use iso_fortran_env, only : real64
     use linalg_sparse, only : csr_matrix
-    use diffeq, only : bdf
+    use diffeq, only : ode_integrator
     use fem_mesh, only : mesh
     use fem_constraints, only : constraint_manager
     use fem_boundary_conditions, only : neumann_condition, robin_condition
@@ -92,7 +92,7 @@ contains
     subroutine solve_transient_thermal(problem, constraints, times, initial, &
         solver, output_times, temperatures, error, neumann, robin, &
         boundary_degree, volume_degree)
-        !! Integrate transient heat conduction with the configured BDF solver.
+        !! Integrate transient heat conduction with a configured integrator.
         type(thermal_problem), intent(in) :: problem
             !! Thermal material, source, and mesh data.
         type(constraint_manager), intent(in) :: constraints
@@ -101,8 +101,9 @@ contains
             !! Increasing integration time grid.
         real(real64), intent(in) :: initial(:)
             !! Constraint-consistent initial nodal temperatures.
-        type(bdf), intent(inout) :: solver
-            !! BDF controls and diagnostics.
+        class(ode_integrator), intent(inout) :: solver
+            !! BDF or ROSENBROCK controls and diagnostics. ROSENBROCK requires
+            !! a capacity that is known not to vary with time.
         real(real64), allocatable, intent(out) :: output_times(:)
             !! Output times, unallocated on failure.
         real(real64), allocatable, intent(out) :: temperatures(:,:)
