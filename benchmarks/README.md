@@ -90,9 +90,9 @@ solution with relative tolerance `1e-10`, so it excludes the mesh error. The
 result is printed as comma-separated values. Computing the reference takes
 longer than the runs it checks.
 
-In short, Rosenbrock was fastest for the pure decay and usually the more
-accurate of the two at a given tolerance, while BDF was faster for the smooth
-load at tight tolerances. See
+In short, Rosenbrock was faster and more accurate for the pure decay. BDF was
+faster for both varying loads, although Rosenbrock was usually the more
+accurate of the two at a given tolerance. See
 [the measurements](BASELINE.md#bdf-and-rosenbrock).
 
 Assembly timings include element integration, accumulation, and CSR

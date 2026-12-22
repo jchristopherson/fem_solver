@@ -9,6 +9,7 @@ module fem_elasticity_materials
     public :: isotropic_elastic_material, anisotropic_elastic_material
     public :: elasticity_temperature_data, elastic_coefficients
     public :: plane_elastic_coefficients
+    public :: cell_id_text
 
     type :: isotropic_elastic_material
         !! Three-dimensional isotropic elastic and thermal constants.
@@ -61,6 +62,19 @@ module fem_elasticity_materials
         end subroutine
     end interface
 contains
+! ------------------------------------------------------------------------------
+    pure function cell_id_text(id) result(text)
+        !! Format a cell ID for a diagnostic. Formatting is slow, so call this
+        !! only on failure and not once per cell. The length is fixed because
+        !! gfortran keeps the length of a deferred-length function result in
+        !! static storage, which is unsafe when threads report failures.
+        integer(int64), intent(in) :: id
+            !! External cell ID.
+        character(20) :: text
+            !! Left-justified digits of ID, padded with blanks.
+
+        write(text,'(i0)') id
+    end function
 ! ------------------------------------------------------------------------------
     subroutine elastic_coefficients(materials, index, stiffness, expansion, &
         reference_temperature, error)

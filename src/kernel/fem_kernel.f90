@@ -13,7 +13,9 @@ module fem_kernel
     use fem_assembly
     use fem_dirichlet
     use fem_constraints
+    use fem_ties
     use fem_linear_solvers
+    use fem_direct_solver
     use fem_modal
     use fem_nonlinear_solvers
     use fem_generalized_alpha

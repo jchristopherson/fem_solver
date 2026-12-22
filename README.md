@@ -42,7 +42,7 @@ validation.
 
 | Tier | Purpose | Start here |
 |---|---|---|
-| Kernel | Mesh and field I/O, reference elements and quadrature, mappings, sparse assembly, boundary conditions, constraints, linear/nonlinear solvers, modal and time integration. | [`src/kernel/`](src/kernel/) · [kernel guide](src/kernel/README.md) |
+| Kernel | Mesh and field I/O, reference elements and quadrature, mappings, sparse assembly, boundary conditions, constraints, bonded ties between separately meshed bodies, linear/nonlinear solvers, modal and time integration. | [`src/kernel/`](src/kernel/) · [kernel guide](src/kernel/README.md) |
 | Physics | Diffusion, thermal and electrical conduction, dielectric electrostatics, and structural formulations built on the kernel. | [`src/physics/`](src/physics/) · [physics guide](src/physics/README.md) |
 | Application | Ready-to-use analysis workflows that connect physics assembly, constraints, solvers, and result recovery. | [`src/application/`](src/application/) · [application guide](src/application/README.md) |
 
@@ -274,6 +274,48 @@ build\ifx-pardiso\examples\bin\bellows.exe ^
 
 This writes `Bellows.vtu` beside the mesh. In ParaView, use **Warp By Vector**
 with `displacement` and a scale factor of 1.
+
+### Thermally actuated MEMS example
+
+[`mems_actuator.f90`](examples/coupled/mems_actuator.f90) solves a silicon
+actuator in three one-way steps: steady current flow, transient heating, and
+the thermal expansion at each output time. The device and handle layers are
+meshed separately and share no nodes.
+[Bonded ties](src/kernel/README.md#bonded-bodies-with-separate-meshes) join
+them for temperature and displacement. They are left untied for the electric
+potential because an unmodeled oxide insulates them.
+
+The example applies 5 V across the actuator, uses a resistivity of
+0.01 ohm-cm, and holds the bottom of the handle layer fixed and at ambient
+temperature. Every other surface is insulated: cooling through air and by
+radiation, the thermal resistance of the oxide, and the change of properties
+with temperature are all neglected. Build and run it from the repository root:
+
+```powershell
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_FEM_SOLVER_EXAMPLES=ON
+cmake --build build --target mems_actuator
+.\build\examples\bin\mems_actuator.exe
+```
+
+A run takes two to three minutes and writes `mems_actuator.pvd` and nine
+`.vtu` files, about 320 MB in total, to `examples/coupled`. Git ignores them.
+In ParaView, open the `.pvd` file and use **Warp By Vector** with
+`displacement`; the motion is a few micrometers, so use a large scale factor.
+
+To check the ties, the model was also solved on a mesh whose layers share
+their interface nodes. Values are at 10 s:
+
+| Mesh | Peak temperature (K) | Actuator X (um) | Front X (um) | Rear X (um) |
+|---|---:|---:|---:|---:|
+| Separate, tied | 407.98 | -1.576 | -2.650 | -0.515 |
+| Shared nodes | 408.83 | -1.593 | -2.676 | -0.523 |
+
+[`mems_mesh.geo`](examples/coupled/mems_mesh.geo) rebuilds the mesh with Gmsh.
+Run it in `examples/coupled`:
+
+```powershell
+gmsh -3 mems_mesh.geo -o mems_actuator.msh
+```
 
 Opt-in performance benchmarks and measurement guidance are described in the
 [benchmark guide](benchmarks/README.md).

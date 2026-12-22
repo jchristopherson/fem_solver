@@ -5,6 +5,7 @@ module fem_mixed_hyperelastic
     use iso_fortran_env, only : real64, int64
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use linalg_sparse, only : csr_matrix
+    use fem_elasticity_materials, only : cell_id_text
     use fem_mesh, only : mesh, cell_dimension, cell_triangle, cell_triangle6, &
         cell_quadrilateral, cell_quadrilateral9, cell_tetrahedron, &
         cell_tetrahedron10
@@ -696,7 +697,6 @@ contains
         real(real64) :: pressure, constraint, pt, energy, det, weight, term
         integer :: d, corners, nn, first, i, j, k, a, b, q, row, col, index
         logical :: planar_stress
-        character(32) :: cell_text
 
         d = problem%dimension
         nn = size(table%shape,1)
@@ -706,7 +706,6 @@ contains
             points(:,i) = problem%model%coordinates(:, &
                 problem%model%connectivity(first+i-1))
         end do
-        write(cell_text,'(i0)') problem%model%cell_ids(cell)
         index = 1
         if (size(problem%materials) /= 1) index = cell
         planar_stress = d == 2 .and. problem%formulation == plane_stress
@@ -736,7 +735,9 @@ contains
                 )
             end if
             if (len(error) /= 0) then
-                error = 'Mixed cell '//trim(cell_text)//': '//error
+                error = 'Mixed cell '// &
+                    trim(cell_id_text(problem%model%cell_ids(cell)))// &
+                    ': '//error
                 return
             end if
             weight = det*table%weights(q)
@@ -782,7 +783,9 @@ contains
                 .not.vector_only &
             )
             if (len(error) /= 0) then
-                error = 'Mixed cell '//trim(cell_text)//': '//error
+                error = 'Mixed cell '// &
+                    trim(cell_id_text(problem%model%cell_ids(cell)))// &
+                    ': '//error
                 return
             end if
             if (.not. vector_only) then

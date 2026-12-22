@@ -302,4 +302,54 @@ A dash means not measured. All versions took the same number of steps, and
 their errors agreed. The data here do not vary with time, which is the best
 case for reusing the assembled matrices.
 
+## BDF and Rosenbrock
+
+These are single runs of `benchmark_thermal_integrators` with cube divisions
+of 8 and 12, on the same machine with eight OpenMP threads and
+`MKL_NUM_THREADS` unset, GNU Fortran 15.2.0 and the portable factorization.
+"Error" is the largest difference from the reference solution at the output
+times. Times vary by some tens of percent between runs; the errors and step
+counts do not.
+
+| Free equations | Load | Tolerance | BDF (s) | Rosenbrock (s) | BDF error | Rosenbrock error | BDF steps | Rosenbrock steps |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 2,223 | decay | 1e-3 | 0.34 | 0.23 | 1.3e-3 | 1.3e-4 | 14 | 3 |
+| 2,223 | decay | 1e-4 | 0.47 | 0.26 | 3.1e-4 | 1.7e-5 | 19 | 6 |
+| 2,223 | decay | 1e-5 | 0.32 | 0.32 | 1.2e-5 | 1.7e-6 | 20 | 9 |
+| 2,223 | decay | 1e-6 | 0.39 | 0.34 | 1.6e-6 | 2.0e-7 | 32 | 14 |
+| 2,223 | smooth | 1e-3 | 0.69 | 0.94 | 2.7e-3 | 1.4e-4 | 27 | 10 |
+| 2,223 | smooth | 1e-4 | 0.95 | 1.58 | 1.9e-4 | 2.7e-5 | 41 | 19 |
+| 2,223 | smooth | 1e-5 | 1.08 | 2.74 | 3.0e-5 | 1.5e-6 | 49 | 33 |
+| 2,223 | smooth | 1e-6 | 1.41 | 4.27 | 2.5e-6 | 2.6e-7 | 73 | 57 |
+| 2,223 | pulses | 1e-3 | 2.29 | 4.87 | 1.3e-3 | 8.5e-4 | 71 | 35 |
+| 2,223 | pulses | 1e-4 | 2.96 | 5.70 | 3.1e-4 | 8.3e-5 | 114 | 49 |
+| 2,223 | pulses | 1e-5 | 4.23 | 8.69 | 1.1e-5 | 1.0e-5 | 167 | 82 |
+| 2,223 | pulses | 1e-6 | 5.63 | 10.61 | 1.3e-6 | 1.1e-6 | 241 | 107 |
+| 7,319 | decay | 1e-3 | 1.32 | 0.65 | 2.4e-3 | 4.8e-5 | 15 | 3 |
+| 7,319 | decay | 1e-4 | 1.62 | 0.79 | 3.8e-4 | 1.4e-5 | 19 | 5 |
+| 7,319 | decay | 1e-5 | 1.68 | 1.00 | 3.3e-5 | 1.7e-6 | 26 | 8 |
+| 7,319 | decay | 1e-6 | 1.85 | 1.46 | 3.0e-6 | 2.0e-7 | 35 | 13 |
+| 7,319 | smooth | 1e-3 | 2.98 | 3.62 | 2.6e-3 | 3.3e-4 | 27 | 10 |
+| 7,319 | smooth | 1e-4 | 4.08 | 5.85 | 4.4e-4 | 2.3e-5 | 41 | 19 |
+| 7,319 | smooth | 1e-5 | 4.70 | 10.12 | 3.2e-5 | 1.7e-6 | 50 | 33 |
+| 7,319 | smooth | 1e-6 | 6.38 | 17.20 | 4.1e-7 | 1.5e-7 | 83 | 58 |
+| 7,319 | pulses | 1e-3 | 10.37 | 14.96 | 2.7e-3 | 6.6e-4 | 74 | 34 |
+| 7,319 | pulses | 1e-4 | 16.50 | 23.68 | 3.8e-4 | 4.7e-5 | 131 | 55 |
+| 7,319 | pulses | 1e-5 | 21.28 | 32.48 | 3.3e-5 | 7.9e-6 | 189 | 80 |
+| 7,319 | pulses | 1e-6 | 23.91 | 40.65 | 3.3e-6 | 4.9e-7 | 253 | 111 |
+
+- **Constant loads (`decay`).** Rosenbrock took from about half the time of BDF to
+  equal time, with errors 7 to 50 times smaller. The advantage in time shrinks
+  as the tolerance tightens.
+- **Smoothly varying loads.** Rosenbrock took 1.2 to 3 times as long at the same
+  tolerance. It was also more accurate, so for equal accuracy the two are
+  close at loose tolerances and BDF is ahead at tight ones.
+- **Loads switched on and off.** Rosenbrock took 1.4 to 2.1 times as long, with
+  errors from about equal to eight times smaller.
+
+Rosenbrock loses its advantage when the loads vary because each of its stages
+evaluates the load at a different time, and each of those is a new load
+assembly. BDF evaluates it at one time per step. A load that is expensive to
+evaluate widens the gap.
+
 See [README.md](README.md) for reproduction and timing boundaries.

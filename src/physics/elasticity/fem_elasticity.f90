@@ -13,7 +13,8 @@ module fem_elasticity
     use fem_quadrature, only : quadrature_rule, create_quadrature
     use fem_assembly, only : nodal_dof_map, csr_assembler, csr_pattern
     use fem_boundary_conditions, only : neumann_condition
-    use fem_elasticity_materials, only : isotropic_elastic_material, &
+    use fem_elasticity_materials, only : cell_id_text, &
+        isotropic_elastic_material, &
         anisotropic_elastic_material, elasticity_temperature_data, &
         elastic_coefficients, plane_elastic_coefficients
     use fem_finite_strain_material, only : finite_thermal_inverse, &
@@ -299,7 +300,6 @@ contains
         integer :: current_kind, material_index, k, target, edge, component
         integer :: line_kind, edge_nodes(3), nedge, stat, component_row
         character(512) :: message
-        character(32) :: cell_text
         character(:), allocatable :: temperature_error
         logical :: vector_only, material_retry
 
@@ -487,12 +487,12 @@ contains
                 kind == cell_line3) cycle
             material_index = 1
             if (size(materials) /= 1) material_index = cell
-            write(cell_text,'(i0)') model%cell_ids(cell)
             if (present(finite_state)) then
                 call elastic_coefficients(materials,material_index,full_c, &
                     alpha,reference_temperature,error)
                 if (len(error) /= 0) then
-                    error = 'Material on cell '//trim(cell_text)//': '//error
+                    error = 'Material on cell '// &
+                        trim(cell_id_text(model%cell_ids(cell)))//': '//error
                     return
                 end if
             else
@@ -510,7 +510,8 @@ contains
                             .not. ieee_is_finite(factor) .or. &
                             young <= 0d0 .or. poisson <= -1d0 .or. &
                             poisson >= 0.5d0) then
-                            error = 'Invalid material on cell '//trim(cell_text)
+                            error = 'Invalid material on cell '// &
+                                trim(cell_id_text(model%cell_ids(cell)))
                             return
                         end if
                         constitutive = 0d0
@@ -530,7 +531,8 @@ contains
                 end select
                 if (.not. all(ieee_is_finite(constitutive)) .or. &
                     .not. all(ieee_is_finite(thermal))) then
-                    error = 'Invalid material matrix on cell '//trim(cell_text)
+                    error = 'Invalid material matrix on cell '// &
+                        trim(cell_id_text(model%cell_ids(cell)))
                     return
                 end if
             end if
@@ -566,7 +568,8 @@ contains
                     model%connectivity(first:first+nn-1)),volume_grad(:,:,p), &
                     grad,det,error)
                 if (len(error) /= 0) then
-                    error = 'Elasticity cell '//trim(cell_text)//': '//error
+                    error = 'Elasticity cell '// &
+                        trim(cell_id_text(model%cell_ids(cell)))//': '//error
                     return
                 end if
                 weight = (det*rule%weights(p))*thickness
@@ -639,7 +642,9 @@ contains
                     end if
                     if (len(error) /= 0) then
                         if (present(retry)) retry = material_retry
-                        error = 'Elasticity cell '//trim(cell_text)//': '//error
+                        error = 'Elasticity cell '// &
+                            trim(cell_id_text(model%cell_ids(cell)))// &
+                            ': '//error
                         return
                     end if
                     do i = 1, nn
@@ -825,7 +830,8 @@ contains
             if (len(error) == 0) call plane_elastic_coefficients(full_c, &
                 alpha,formulation == plane_stress,constitutive,thermal,error)
             if (len(error) /= 0) &
-                error = 'Material on cell '//trim(cell_text)//': '//error
+                error = 'Material on cell '// &
+                    trim(cell_id_text(model%cell_ids(cell)))//': '//error
         end subroutine
 ! ------------------------------------------------------------------------------
         integer function edge_slot(first_node, second_node) result(index)

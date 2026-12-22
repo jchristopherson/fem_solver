@@ -197,9 +197,9 @@ contains
         !! Map reference derivatives to physical XYZ derivatives at one point.
         !! The Jacobian must be positively oriented and numerically nonsingular.
         !! An error leaves gradients unallocated and determinant zero.
-        real(real64), intent(in), dimension(:,:) :: coordinates
+        real(real64), intent(in), contiguous :: coordinates(:,:)
             !! Finite XYZ nodal coordinates, shape (3, node count).
-        real(real64), intent(in), dimension(:,:) :: reference_gradients
+        real(real64), intent(in), contiguous :: reference_gradients(:,:)
             !! Finite reference derivatives, shape (node count, 3).
         real(real64), allocatable, intent(out), dimension(:,:) :: gradients
             !! Physical derivatives, shape (node count, 3), on success.
@@ -270,7 +270,13 @@ contains
             error = 'Spatial mapping determinant is not representable'
             return
         end if
-        result = matmul(reference_gradients,inverse)/det_scaled/scale
+        inverse = inverse/det_scaled/scale
+        allocate(result(n,3))
+        do j = 1, 3
+            result(:,j) = reference_gradients(:,1)*inverse(1,j) + &
+                reference_gradients(:,2)*inverse(2,j) + &
+                reference_gradients(:,3)*inverse(3,j)
+        end do
         if (.not. all(ieee_is_finite(result))) then
             error = 'Physical gradients are not finite'
             return

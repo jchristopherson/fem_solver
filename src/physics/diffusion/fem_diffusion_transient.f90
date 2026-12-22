@@ -12,7 +12,8 @@ module fem_diffusion_transient
     use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
     use linalg_sparse, only : csr_matrix, matmul
     use fem_assembly, only : csr_pattern
-    use diffeq, only : ode_integrator, bdf, rosenbrock, ode_container, ode_callback_error
+    use diffeq, only : ode_integrator, bdf, rosenbrock, ode_container, &
+        ode_callback_error
     use fem_mesh, only : mesh
     use fem_constraints, only : constraint_manager
     use fem_boundary_conditions, only : neumann_condition, &
@@ -199,13 +200,15 @@ contains
         class is (bdf)
         class is (rosenbrock)
             if (.not. context%constant_capacity) then
-                error = 'The Rosenbrock integrator requires a capacity that '// &
-                    'does not vary with time; set constant_capacity if this '// &
-                    'is true of the data, or use BDF'
+                error = 'The Rosenbrock integrator requires a capacity ' // &
+                    'that does not vary with time; set ' // &
+                    'constant_capacity if this is true of the data, ' // &
+                    'or use BDF'
                 return
             end if
         class default
-            error = 'Transient diffusion requires a BDF or Rosenbrock integrator'
+            error = 'Transient diffusion requires a BDF or Rosenbrock ' // &
+                'integrator'
             return
         end select
         call equations%set_is_mass_matrix_dependent( &

@@ -14,7 +14,8 @@ module fem_elasticity_3d
     use fem_quadrature, only : quadrature_rule, create_quadrature
     use fem_assembly, only : nodal_dof_map, csr_assembler, csr_pattern
     use fem_boundary_conditions, only : neumann_condition
-    use fem_elasticity_materials, only : isotropic_elastic_material, &
+    use fem_elasticity_materials, only : cell_id_text, &
+        isotropic_elastic_material, &
         anisotropic_elastic_material, elasticity_temperature_data, &
         elastic_coefficients
     use fem_finite_strain_material, only : finite_thermal_inverse, &
@@ -273,9 +274,8 @@ contains
         integer :: signature(3,4), material_index, index, component, fkind
         integer :: stat, a, z
         character(512) :: message
-        character(32) :: cell_text
         character(:), allocatable :: data_error
-        logical :: vector_only, material_retry
+        logical :: vector_only, material_retry, finite
 
         if (present(retry)) retry = .false.
         vector_only = .false.
@@ -450,13 +450,13 @@ contains
             if (kind /= cell_tetrahedron .and. &
                 kind /= cell_tetrahedron10 .and. kind /= cell_hexahedron &
                 .and. kind /= cell_hexahedron20) cycle
-            write(cell_text,'(i0)') model%cell_ids(cell)
             material_index = 1
             if (size(materials) /= 1) material_index = cell
             call elastic_coefficients(materials,material_index,c,alpha, &
                 reference_temperature,error)
             if (len(error) /= 0) then
-                error = 'Material on cell '//trim(cell_text)//': '//error
+                error = 'Material on cell '// &
+                    trim(cell_id_text(model%cell_ids(cell)))//': '//error
                 return
             end if
             thermal = matmul(c,alpha)
@@ -488,15 +488,19 @@ contains
             first = model%offsets(cell)
             nn = model%offsets(cell+1)-first
             nodes(:nn) = model%connectivity(first:first+nn-1)
-            if (allocated(local_matrix)) deallocate(local_matrix,local_rhs,b)
-            allocate(local_matrix(3*nn,3*nn),local_rhs(3*nn),b(6,3*nn))
-            local_matrix = 0d0
+            if (allocated(local_rhs)) deallocate(local_rhs,b)
+            allocate(local_rhs(3*nn),b(6,3*nn))
+            if (.not. vector_only) then
+                if (allocated(local_matrix)) deallocate(local_matrix)
+                allocate(local_matrix(3*nn,3*nn),source=0d0)
+            end if
             local_rhs = 0d0
             do p = 1, size(rule%weights)
                 call map_gradients_3d(model%coordinates(:,nodes(:nn)), &
                     volume_grad(:,:,p),grad,det,error)
                 if (len(error) /= 0) then
-                    error = 'Elasticity cell '//trim(cell_text)//': '//error
+                    error = 'Elasticity cell '// &
+                        trim(cell_id_text(model%cell_ids(cell)))//': '//error
                     return
                 end if
                 weight = det*rule%weights(p)
@@ -565,7 +569,9 @@ contains
                         .not.vector_only,material_retry)
                     if (len(error) /= 0) then
                         if (present(retry)) retry = material_retry
-                        error = 'Elasticity cell '//trim(cell_text)//': '//error
+                        error = 'Elasticity cell '// &
+                            trim(cell_id_text(model%cell_ids(cell)))// &
+                            ': '//error
                         return
                     end if
                     do i = 1, nn
@@ -590,8 +596,10 @@ contains
                         weight*matmul(transpose(b),matmul(c,b))
                 end if
             end do
-            if (.not. all(ieee_is_finite(local_matrix)) .or. &
-                .not. all(ieee_is_finite(local_rhs))) then
+            finite = all(ieee_is_finite(local_rhs))
+            if (.not. vector_only) &
+                finite = finite .and. all(ieee_is_finite(local_matrix))
+            if (.not. finite) then
                 error = 'Solid volume contributions are not finite'
                 return
             end if

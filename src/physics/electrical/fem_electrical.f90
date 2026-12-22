@@ -156,8 +156,9 @@ contains
         result%values = 0d0
         integrated = 0d0
         measures = 0d0
+        cell = 1
         do i = 1, size(report%weights)
-            cell = findloc(problem%model%cell_ids,report%cell_ids(i),dim=1)
+            cell = next_cell(problem%model%cell_ids,report%cell_ids(i),cell)
             if (cell == 0) then
                 error = 'Joule-heating report references an unknown cell'
                 return
@@ -192,6 +193,23 @@ contains
         end if
         heating = result
     end subroutine
+! ------------------------------------------------------------------------------
+    pure integer function next_cell(cell_ids, id, start) result(cell)
+        !! Find a cell by ID, searching forward from an earlier position.
+        !! Reports list their points in mesh cell order, so a forward search
+        !! keeps the whole report linear in the mesh size.
+        integer(int64), intent(in) :: cell_ids(:)
+            !! External cell IDs in mesh order.
+        integer(int64), intent(in) :: id
+            !! ID to find.
+        integer, intent(in) :: start
+            !! Positive position of the previous match.
+
+        do cell = start, size(cell_ids)
+            if (cell_ids(cell) == id) return
+        end do
+        cell = 0
+    end function
 ! ------------------------------------------------------------------------------
     subroutine report_electrical_fields(problem, potential, time, report, &
         error, volume_degree)
@@ -251,8 +269,10 @@ contains
         result%weights = diffusion%weights
         result%current_density = diffusion%fluxes
         allocate(result%electric_field(3,n),result%joule_heating(n))
+        cell = 1
         do i = 1, n
-            cell = findloc(problem%model%cell_ids,diffusion%cell_ids(i),dim=1)
+            cell = next_cell(problem%model%cell_ids,diffusion%cell_ids(i), &
+                cell)
             if (cell == 0) then
                 error = 'Electrical report references an unknown cell'
                 return

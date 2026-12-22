@@ -220,8 +220,7 @@ For transient problems, also set `capacity` to volumetric heat capacity
 $\rho c_p$ and call `solve_transient_thermal`. It delegates time integration
 to the existing transient diffusion solver, using a fixed affine
 `constraint_manager` and a caller-configured `diffeq` integrator, either `bdf`
-or `rosenbrock`. Temperatures and
-the source are in consistent physical units; for example, use W/(m K) for
+or `rosenbrock`. Temperatures and the source are in consistent physical units; for example, use W/(m K) for
 conductivity, J/(m^3 K) for capacity, W/m^3 for source, seconds for time, and
 kelvin for temperature. Planar problems are per unit thickness. The
 `constant_*` flags, the direct linear solver and the
@@ -253,6 +252,8 @@ problems remain independent; this is a one-way source transfer, not a coupled
 temperature-dependent solve. The
 [Joule-heating example](../../examples/joule_heating.f90) demonstrates the
 steady electrical solve followed by transient thermal diffusion.
+The [MEMS example](../../examples/coupled/mems_actuator.f90) adds the resulting
+thermal expansion and bonds two separately meshed layers.
 The [steady thermal example](../../examples/steady_thermal.f90) demonstrates
 thermal conduction without electrical coupling.
 
@@ -702,7 +703,8 @@ match field-based diffusion assembly; no essential constraints are applied.
 
 `solve_transient_diffusion` integrates
 $c(x,t)u_t-\nabla\cdot(K\nabla u)=f$ with DIFFEQ's BDF or
-Rosenbrock integrator, using the consistent capacity matrix and sparse Newton systems. Populate a
+Rosenbrock integrator, using the consistent capacity matrix and sparse
+linear systems. Populate a
 `transient_diffusion_problem` with a mesh, `field_name`, positive `capacity`,
 `source`, and exactly one of scalar `conductivity`, planar `tensor`, 3D
 `tensor_3d`, or state-dependent scalar `nonlinear` conductivity. Optional
@@ -711,7 +713,8 @@ rules. Capacity, conductivity, source and boundary data are evaluated at
 the current time; capacity is independent of the state.
 
 Pass an initialized kernel `constraint_manager`, initial nodal values, a
-caller-configured `diffeq` integrator (`bdf` or `rosenbrock`), and strictly increasing finite times.
+caller-configured `diffeq` integrator (`bdf` or `rosenbrock`), and strictly
+increasing finite times.
 Constraints are **fixed affine relations** for the whole integration,
 including prescribed values; time-dependent essential conditions are not
 implemented. The initial state must satisfy them, and at least one free
@@ -772,9 +775,8 @@ after a sudden change, and needs no Newton iterations.
 |---|---|
 | General use, or unsure | BDF |
 | Capacity that varies with time | BDF (required) |
-| Smooth decay toward a steady state | Rosenbrock |
-| Loads switched on and off, moderate tolerance | Either; Rosenbrock is usually more accurate at the same tolerance |
-| Smoothly varying loads, tight tolerance (`1e-5` or less) | BDF |
+| Loads and boundary data that do not vary with time | Rosenbrock |
+| Loads that vary with time | BDF; Rosenbrock must assemble the load at several times per step |
 
 Rosenbrock needs a capacity that is known not to vary with time: use built-in
 constant or cell-by-cell data, or set `constant_capacity`. Otherwise the solver

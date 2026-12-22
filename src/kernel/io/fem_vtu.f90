@@ -72,6 +72,9 @@ contains
         real(real64) :: value
         character(512) :: iomsg, close_msg
         character(128) :: buffer
+        integer, parameter :: block_size = 1024
+        real(real64) :: real_block(block_size)
+        integer :: integer_block(block_size), real_count, integer_count
         type(nodal_field), allocatable, dimension(:) :: cell_scalars_check
         type(nodal_vector_field), allocatable, dimension(:) :: &
             cell_vectors_check
@@ -175,6 +178,8 @@ contains
                 end do
             end do
         end if
+        real_count = 0
+        integer_count = 0
         open(newunit=unit, file=filename, status='replace', action='write', &
             iostat=ios, iomsg=iomsg)
         if (ios /= 0) then
@@ -332,21 +337,38 @@ contains
             !! Write an XML line unless an earlier write failed.
             character(*), intent(in) :: text
                 !! XML text to write.
+            call flush_values()
             if (ios == 0) write(unit, '(a)', iostat=ios, iomsg=iomsg) text
         end subroutine
         subroutine integer_value(value)
-            !! Write one integer unless an earlier write failed.
+            !! Queue one integer for its own line.
             integer, intent(in) :: value
                 !! Integer to serialize.
-            if (ios == 0) write(unit, '(i0)', iostat=ios, iomsg=iomsg) value
+            if (integer_count == block_size) call flush_values()
+            integer_count = integer_count+1
+            integer_block(integer_count) = value
         end subroutine
         subroutine real_value(value)
-            !! Write one real number unless an earlier write failed.
+            !! Queue one real number for its own line.
             real(real64), intent(in) :: value
                 !! Real value to serialize.
-            if (ios == 0) then
-                write(unit, '(es24.16e3)', iostat=ios, iomsg=iomsg) value
-            end if
+            if (real_count == block_size) call flush_values()
+            real_count = real_count+1
+            real_block(real_count) = value
+        end subroutine
+        subroutine flush_values()
+            !! Write the queued values unless an earlier write failed. One
+            !! statement writes the whole block, because starting a formatted
+            !! write can cost far more than formatting a number. An XML line
+            !! always separates integers from reals.
+            if (ios == 0 .and. integer_count > 0) &
+                write(unit, '(i0)', iostat=ios, iomsg=iomsg) &
+                    integer_block(:integer_count)
+            if (ios == 0 .and. real_count > 0) &
+                write(unit, '(es24.16e3)', iostat=ios, iomsg=iomsg) &
+                    real_block(:real_count)
+            integer_count = 0
+            real_count = 0
         end subroutine
     end subroutine
 ! ------------------------------------------------------------------------------

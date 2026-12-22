@@ -34,6 +34,7 @@ program fem_linear_solvers_tests
     use fem_kernel, only : mesh, cell_line, nodal_dof_map, csr_assembler, &
         dirichlet_condition, constant_boundary_value, collect_dirichlet_dofs, &
         apply_dirichlet_dofs, linear_system_solver, csr_gmres_solver, &
+        csr_direct_solver, &
         iterative_solver_info
     use linear_test_values, only : varying_value
     implicit none
@@ -43,6 +44,7 @@ program fem_linear_solvers_tests
     type(dirichlet_condition) :: conditions(2), fixed(1), varying, constant
     type(csr_matrix) :: matrix, constrained, invalid
     type(csr_gmres_solver) :: solver
+    type(csr_direct_solver) :: direct
     class(linear_system_solver), allocatable :: polymorphic
     type(iterative_solver_info) :: info
     real(real64), allocatable, dimension(:) :: rhs, b, values, x
@@ -174,6 +176,30 @@ program fem_linear_solvers_tests
     dense = csr_to_dense(matrix)
     call require(abs(dot_product(dense(1,:),x)-rhs(1)+1d0) < 1d-7, &
         'original system retained for support reaction')
+
+    ! The direct solver must reuse its factors for several right-hand sides.
+    call direct%solve_factored(b, x, error)
+    call require(len(error) > 0 .and. .not. allocated(x), &
+        'reject a direct solution without factors')
+    call direct%solve(constrained, b, x, info, error)
+    call require(error == '' .and. info%converged, 'direct solve: ' // error)
+    call require(all(abs(x-[2d0,3d0,4d0]) < 1d-12), 'direct bar solution')
+    call direct%factor(constrained, error)
+    call require(error == '', 'factor bar: ' // error)
+    call direct%solve_factored(b, x, error)
+    call require(error == '' .and. all(abs(x-[2d0,3d0,4d0]) < 1d-12), &
+        'factored bar solution')
+    call direct%solve_factored(2d0*b, x, error)
+    call require(error == '' .and. all(abs(x-[4d0,6d0,8d0]) < 1d-12), &
+        'second factored bar solution')
+    call direct%solve_factored(b(:2), x, error)
+    call require(len(error) > 0 .and. .not. allocated(x), &
+        'reject a direct RHS of the wrong size')
+    call direct%factor(matrix, error)
+    call direct%solve_factored([1d0,0d0,0d0], x, error)
+    call require(len(error) > 0 .and. .not. allocated(x), &
+        'reject the unconstrained, singular bar')
+
     solver%use_ilut = .true.
     call solver%solve(constrained, b, x, info, error)
     call require(error == '' .and. info%converged, 'solve with ILUT: ' // error)
@@ -258,6 +284,9 @@ program fem_linear_solvers_tests
     call require(error == '' .and. info%converged, &
         'solve without ILUT when diagonal has a zero')
     call require(all(abs(x-[1d0,1d0]) < 1d-7), 'zero diagonal solution')
+    call direct%solve(matrix, rhs, x, info, error)
+    call require(error == '' .and. all(abs(x-[1d0,1d0]) < 1d-12), &
+        'direct solution of an indefinite system')
     call assembler%initialize(2, error)
     call assembler%add([1,2], error, &
         matrix=reshape([1d0,0d0,0d0,0d0], [2,2]), vector=[1d0,1d0])

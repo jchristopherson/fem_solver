@@ -398,6 +398,25 @@ ILUT breakdown, and failure to converge return a nonempty error and an
 unallocated solution; no preconditioner fallback is attempted. A small
 residual does not prove that the matrix is nonsingular or the solution unique.
 
+`csr_direct_solver` factors the matrix instead of iterating. Prefer it when
+GMRES converges slowly, as it does for thin solids, or when one matrix serves
+several right-hand sides. It uses Cholesky for a symmetric positive definite
+matrix and pivoted LU otherwise, and needs more memory than GMRES for a large
+3D mesh. It extends `linear_system_solver`, so it can replace GMRES anywhere;
+that route factors on every call. To reuse the factors:
+
+```fortran
+type(csr_direct_solver) :: solver
+
+call solver%factor(reduced_matrix,error)
+do i = 1, load_count
+    call solver%solve_factored(loads(:,i),x,error)
+end do
+```
+
+A solution whose relative residual stays above `relative_tolerance`, 1e-10 by
+default, is returned as an error.
+
 The following block continues the assembly example above:
 
 ```fortran
@@ -480,6 +499,69 @@ produce a dense transform; use the sparse relations path for large
 slave–master systems. Either initializer leaves the previous manager intact
 on a reported error. A manager remains fixed during a solve; rebuild it when
 constraint coefficients or prescribed values change.
+
+### Bonded bodies with separate meshes
+
+A bonded tie joins bodies whose meshes touch but share no nodes. The nodes of
+one surface, the **slaves**, are projected onto the faces of the other, the
+**masters**. Each slave DOF then follows the master shape functions at that
+point:
+
+`u(slave) = sum(N(master)*u(master))`
+
+A tie is therefore a set of multipoint constraints, with no penalty stiffness
+to choose and no extra unknowns. It applies equally to displacement,
+temperature or electric potential. The mesh may contain any number of bodies
+and ties.
+
+```fortran
+use fem_kernel, only : bonded_tie, create_bonded_tie, &
+    initialize_tied_constraints, collect_physical_group
+type(bonded_tie) :: ties(1)
+
+call collect_physical_group(model, 2, master_cells, master_nodes, error, &
+    name='Coarse_Body_Surface')
+if (len(error) /= 0) error stop error
+call collect_physical_group(model, 2, slave_cells, slave_nodes, error, &
+    name='Fine_Body_Surface')
+if (len(error) /= 0) error stop error
+call create_bonded_tie(model, master_cells, slave_nodes, 1d-6, ties(1), error)
+if (len(error) /= 0) error stop error
+! DOF_MAP numbers the field; DOFS and VALUES are its prescribed DOFs.
+call initialize_tied_constraints(constraints, dof_map, ties, dofs, values, &
+    error)
+```
+
+The same `ties` serve every field on the mesh. Master faces are surface cells,
+or line cells for a planar mesh.
+
+- **Make the finer mesh the slave.** Only slave nodes are tied. If a slave
+  face spans many master faces, most of the interface goes unconnected.
+- **Tolerance** is the largest distance that is bonded. Nodes farther away stay
+  free and are listed in `untied`, so the surfaces may overlap only partly.
+  Keep it small: a displacement tie across a real gap does not follow
+  rotation. An interface with nothing to tie is an error.
+- **Prescribed values win.** A prescribed DOF at a slave node drops its tie; the
+  optional `overridden` argument counts them.
+- A node may be a slave in only one tie. A master of one tie may be a slave in
+  another as long as the ties do not form a loop.
+- **Accuracy.** Rigid motion and uniform fields are always transferred exactly.
+  Fields with a gradient across the interface are exact only if the slave mesh
+  subdivides the master mesh. Otherwise the error is confined to the interface
+  and falls in proportion to the element size, so do not rely on local fluxes
+  or stresses at the bond.
+
+For uniform heat flow through two tied blocks, with an exact flow of 2:
+
+| Master divisions | Slave divisions | Largest temperature error | Heat flow |
+|---:|---:|---:|---:|
+| 2 | 4 | 1e-15 | 2.0000 |
+| 4 | 6 | 0.022 | 1.9976 |
+| 8 | 12 | 0.011 | 1.9988 |
+| 12 | 8 | 0.027 | 1.992 |
+| 8 | 2 | 0.50 | 1.164 |
+
+The last row shows the cost of making the much coarser mesh the slave.
 
 ## Nonlinear systems
 

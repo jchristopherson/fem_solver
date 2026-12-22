@@ -67,3 +67,7 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Results of the MEMS actuator example (about 330 MB)
+examples/coupled/*.vtu
+examples/coupled/*.pvd

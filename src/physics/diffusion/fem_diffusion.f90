@@ -454,6 +454,7 @@ contains
             !! degree 4. Increase for nonpolynomial data.
         logical, optional, intent(in) :: load_only
             !! Skip the conductivity matrix and leave MATRIX empty when true.
+            !! The conductivity data is then neither evaluated nor checked.
 
         call assemble_diffusion_core(model, conductivity, source, field_name, &
             time, matrix, rhs, error, neumann, robin, boundary_degree, &
@@ -492,6 +493,7 @@ contains
             !! Volume quadrature degree; see assemble_diffusion_with_fields.
         logical, optional, intent(in) :: load_only
             !! Skip the conductivity matrix and leave MATRIX empty when true.
+            !! The conductivity data is then neither evaluated nor checked.
         type(constant_diffusion_data) :: unused_scalar
 
         call assemble_diffusion_core(model, unused_scalar, source, field_name, &
@@ -532,6 +534,7 @@ contains
             !! Volume quadrature degree; see assemble_diffusion_with_fields.
         logical, optional, intent(in) :: load_only
             !! Skip the conductivity matrix and leave MATRIX empty when true.
+            !! The conductivity data is then neither evaluated nor checked.
         type(constant_diffusion_data) :: unused_scalar
 
         call assemble_diffusion_core(model,unused_scalar,source,field_name, &
@@ -814,6 +817,7 @@ contains
         type(quadrature_rule) :: volume_rule, line_rule
         real(real64), allocatable, dimension(:) :: values
         real(real64), allocatable, dimension(:,:) :: ref_grad, physical_grad
+        real(real64) :: points(3,20)
         real(real64), allocatable, dimension(:,:) :: volume_values
         real(real64), allocatable, dimension(:,:,:) :: volume_derivatives
         real(real64), allocatable, dimension(:,:) :: local_matrix
@@ -849,7 +853,6 @@ contains
             3,4,8,7,11,20,15,19, 4,1,5,8,12,17,16,20], [8,6])
         logical :: higher_order, has_quadrilateral, spatial, vector_only
         character(512) :: message
-        character(32) :: cell_text
         character(:), allocatable :: data_error
 
         vector_only = .false.
@@ -1180,16 +1183,17 @@ contains
             call map%cell_dofs(cell, dofs, error)
             if (len(error) /= 0) return
             nn = size(dofs)
+            points(:,:nn) = model%coordinates(:,dofs)
             if (allocated(local_matrix)) deallocate(local_matrix,local_rhs)
             allocate(local_matrix(nn,nn),local_rhs(nn))
             local_matrix = 0d0
             local_rhs = 0d0
             do p = 1, size(volume_rule%weights)
                 if (spatial) then
-                    call map_gradients_3d(model%coordinates(:,dofs), &
+                    call map_gradients_3d(points(:,:nn), &
                         volume_derivatives(:,:,p),physical_grad,det,error)
                 else
-                    call map_gradients_2d(model%coordinates(1:2,dofs), &
+                    call map_gradients_2d(points(:2,:nn), &
                         volume_derivatives(:,:,p),physical_grad,det,error)
                 end if
                 if (len(error) /= 0) then
@@ -1202,7 +1206,7 @@ contains
                     return
                 end if
                 if (present(capacity)) then
-                    position = matmul(model%coordinates(:,dofs), &
+                    position = matmul(points(:,:nn), &
                         volume_values(:,p))
                     if (.not. all(ieee_is_finite(position))) then
                         error = 'Volume quadrature position is not finite'
@@ -1213,7 +1217,7 @@ contains
                     if (len(error) /= 0) return
                     if (capacity_value <= 0d0) then
                         error = 'Capacity must be positive on cell ' // &
-                            trim(cell_text)
+                            trim(cell_text())
                         return
                     end if
                     do j = 1, nn
@@ -1229,13 +1233,16 @@ contains
                 if (.not. vector_only) &
                     scaled_gradients = sqrt(weight)*physical_grad
                 if (.not. constant_input) then
-                    position = matmul(model%coordinates(:,dofs), &
+                    position = matmul(points(:,:nn), &
                         volume_values(:,p))
                     if (.not. all(ieee_is_finite(position))) then
                         error = 'Volume quadrature position is not finite'
                         return
                     end if
-                    if (present(tensor)) then
+                    if (vector_only .and. .not. present(nonlinear) .and. &
+                        .not. present(postprocess)) then
+                        continue
+                    else if (present(tensor)) then
                         call evaluate_tensor()
                         if (len(error) /= 0) return
                     else if (present(tensor_3d)) then
@@ -1251,14 +1258,13 @@ contains
                         call nonlinear%evaluate(position,time,cell, &
                             model%cell_ids(cell),trial_value, &
                             conductivity_value,derivative,data_error)
-                        write(cell_text, '(i0)') model%cell_ids(cell)
                         if (.not. allocated(data_error)) then
                             error = 'Nonlinear conductivity did not return ' &
-                                // 'an error status on cell '//trim(cell_text)
+                                // 'an error status on cell '//trim(cell_text())
                             return
                         else if (len(data_error) /= 0) then
                             error = 'Nonlinear conductivity failed on cell ' &
-                                // trim(cell_text)//': '//data_error
+                                // trim(cell_text())//': '//data_error
                             return
                         end if
                         if (.not. ieee_is_finite(conductivity_value) .or. &
@@ -1270,7 +1276,7 @@ contains
                                     retry = conductivity_value <= 0d0
                             end if
                             error = 'Invalid nonlinear conductivity on cell ' &
-                                // trim(cell_text)
+                                // trim(cell_text())
                             return
                         end if
                         trial_gradient = 0d0
@@ -1286,7 +1292,8 @@ contains
                         if (len(error) /= 0) return
                         if (conductivity_value <= 0d0) then
                             error = 'Conductivity must be positive at ' // &
-                                'every volume point on cell ' // trim(cell_text)
+                                'every volume point on cell ' // &
+                                trim(cell_text())
                             return
                         end if
                     end if
@@ -1410,22 +1417,30 @@ contains
         if (len(error) == 0 .and. present(postprocess)) postprocess = post
     contains
 ! ------------------------------------------------------------------------------
+        function cell_text() result(text)
+            !! Format the current cell ID for a diagnostic. Formatting is slow,
+            !! so call this only on failure.
+            character(20) :: text
+                !! External ID of the current cell, padded with blanks.
+
+            write(text, '(i0)') model%cell_ids(cell)
+        end function
+! ------------------------------------------------------------------------------
         subroutine evaluate_tensor()
             !! Evaluate and validate an XY tensor at the current point.
             call tensor%evaluate(position, time, cell, model%cell_ids(cell), &
                 tensor_value, data_error)
-            write(cell_text, '(i0)') model%cell_ids(cell)
             if (.not. allocated(data_error)) then
                 error = 'Tensor evaluation did not return an error status'
                 return
             else if (len(data_error) /= 0) then
                 error = 'Tensor evaluation failed on cell ' // &
-                    trim(cell_text) // ': ' // data_error
+                    trim(cell_text()) // ': ' // data_error
                 return
             end if
             if (.not. all(ieee_is_finite(tensor_value))) then
                 error = 'Conductivity tensor must be finite on cell ' // &
-                    trim(cell_text)
+                    trim(cell_text())
                 return
             end if
             tensor_scale = maxval(abs(tensor_value))
@@ -1456,18 +1471,17 @@ contains
 
             call tensor_3d%evaluate(position,time,cell,model%cell_ids(cell), &
                 tensor_xyz,data_error)
-            write(cell_text, '(i0)') model%cell_ids(cell)
             if (.not. allocated(data_error)) then
                 error = 'Tensor evaluation did not return an error status'
                 return
             else if (len(data_error) /= 0) then
                 error = 'Tensor evaluation failed on cell ' // &
-                    trim(cell_text) // ': ' // data_error
+                    trim(cell_text()) // ': ' // data_error
                 return
             end if
             if (.not. all(ieee_is_finite(tensor_xyz))) then
                 error = 'Conductivity tensor must be finite on cell ' // &
-                    trim(cell_text)
+                    trim(cell_text())
                 return
             end if
             tensor_scale = maxval(abs(tensor_xyz))
@@ -1523,15 +1537,14 @@ contains
 
             call data%evaluate(position, time, cell, model%cell_ids(cell), &
                 value, data_error)
-            write(cell_text, '(i0)') model%cell_ids(cell)
             if (.not. allocated(data_error)) then
                 error = label // ' evaluation did not return an error ' // &
-                    'status on cell ' // trim(cell_text)
+                    'status on cell ' // trim(cell_text())
             else if (len(data_error) /= 0) then
                 error = label // ' evaluation failed on cell ' // &
-                    trim(cell_text) // ': ' // data_error
+                    trim(cell_text()) // ': ' // data_error
             else if (.not. ieee_is_finite(value)) then
-                error = label // ' must be finite on cell ' // trim(cell_text)
+                error = label // ' must be finite on cell ' // trim(cell_text())
             end if
         end subroutine
 ! ------------------------------------------------------------------------------

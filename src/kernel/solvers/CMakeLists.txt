@@ -14,6 +14,7 @@ set(FEM_KERNEL_SOLVERS_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_bdf_dynamics.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/${FEM_SPARSE_FACTORS}
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_iteration_factors.f90
+    ${CMAKE_CURRENT_SOURCE_DIR}/fem_direct_solver.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_structural_bdf_solver.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_direct_ode_solver.f90
     ${CMAKE_CURRENT_SOURCE_DIR}/fem_ggl_dynamics.f90
