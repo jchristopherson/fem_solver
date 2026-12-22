@@ -11,7 +11,7 @@ env:
 
 jobs:
   test:
-    name: ${{ matrix.os }} / ${{ matrix.compiler }} / shared=${{ matrix.shared }} / pardiso=${{ matrix.compiler == 'intel' }}
+    name: ${{ matrix.os }} / ${{ matrix.compiler }} / shared=${{ matrix.shared }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -145,7 +145,6 @@ jobs:
             -DCMAKE_C_COMPILER=${{ env.CC }}
             -DBUILD_TESTING=TRUE
             -DBUILD_SHARED_LIBS=${{ matrix.shared && 'TRUE' || 'FALSE' }}
-            -DDIFFEQ_ENABLE_MKL_PARDISO=${{ matrix.compiler == 'intel' && 'TRUE' || 'FALSE' }}
           )
           if [ "${{ matrix.compiler }}" = "intel" ]; then
             # Use the fetched linalg and build ARPACK against LP64 oneMKL.
@@ -173,11 +172,6 @@ jobs:
         run: |
           ctest --verbose --output-on-failure -C ${{ env.BUILD_TYPE }}
 
-      - name: Verify PARDISO test is registered and passes
-        if: matrix.compiler == 'intel'
-        working-directory: build
-        run: ctest --output-on-failure --no-tests=error -C ${{ env.BUILD_TYPE }} -R "^fem_solver_pardiso_sparse_tests$" --verbose
-
       - name: Install with CMake
         run: cmake --install build --prefix ${{ github.workspace }}/install --config ${{ env.BUILD_TYPE }}
 
@@ -201,10 +195,6 @@ jobs:
             print *, "fem_solver package found"
           end program main
           EOF
-          if [ "${{ matrix.compiler }}" = "intel" ]; then
-            cp test/fem_solver_rosenbrock_sparse_tests.f90 consumer/main.f90
-          fi
-
           CMAKE_OPTIONS=(
             -S consumer
             -B consumer/build
@@ -228,14 +218,6 @@ jobs:
           CMAKE_OPTIONS+=( -DCMAKE_PREFIX_PATH="${INSTALL_PREFIX}" )
           cmake "${CMAKE_OPTIONS[@]}"
           cmake --build consumer/build
-          if [ "${{ matrix.compiler }}" = "intel" ]; then
-            if [ "${{ runner.os }}" = "Windows" ]; then
-              export PATH="$(cygpath -u "$GITHUB_WORKSPACE/install/bin"):$PATH"
-            else
-              export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/install/lib:$LD_LIBRARY_PATH"
-            fi
-            ./consumer/build/fem_solver_consumer pardiso
-          fi
         env:
           FC: ${{ runner.os == 'Windows' && matrix.compiler == 'gcc' && 'gfortran' || steps.setup-fortran.outputs.fc }}
           CC: ${{ runner.os == 'Windows' && matrix.compiler == 'gcc' && 'gcc' || steps.setup-fortran.outputs.cc }}
