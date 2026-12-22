@@ -332,9 +332,14 @@ contains
         call require(len(message) > 0, 'reject invalid vector shape')
         vectors(2)%values = spread([0d0,0d0,0d0],2,4)
         vectors(2)%values(:,1) = [1d200,1d200,0d0]
+        vectors(2)%values(:,2) = [3d-200,4d-200,0d0]
         call vtk%write_with_vectors('vectors-test.vtu',model,message,vectors=vectors)
-        call require(message == '', 'write representable large magnitude: '//message)
-        call expect_real_array('mode2_magnitude',[sqrt(2d0)*1d200,0d0,0d0,0d0],.false.)
+        call require(message == '', 'write extreme magnitudes: '//message)
+        call expect_real_array('mode2_magnitude', &
+            [sqrt(2d0)*1d200,5d-200,0d0,0d0],.false.)
+        vectors(2)%values(:,1) = huge(1d0)
+        call vtk%write_with_vectors('vectors-test.vtu',model,message,vectors=vectors)
+        call require(len(message) > 0, 'reject unrepresentable magnitude')
         vectors(2)%values = reshape([1d0,2d0,2d0,0d0,0d0,0d0, &
             2d0,3d0,6d0,-2d0,-3d0,-6d0],[3,4])
         scalar(1)%name = 'temperature'
@@ -370,7 +375,7 @@ contains
                 read(u,*,iostat=status) actual
                 call require(status == 0, 'read vector array entry')
                 call require(abs(actual-expected(i)) <= &
-                    1d-12*max(1d0,abs(expected(i))), 'vector array value')
+                    1d-12*abs(expected(i)), 'vector array value')
             end do
             read(u,'(a)',iostat=status) text
             call require(status == 0 .and. trim(text) == '</DataArray>', &

@@ -259,7 +259,7 @@ contains
                     do j = 1, size(data%node_ids)
                         value = 0d0
                         if (component == 4) then
-                            value = norm2(vectors(i)%values(:,j))
+                            value = vector_magnitude(vectors(i)%values(:,j))
                         else if (component <= size(vectors(i)%values,1)) then
                             value = vectors(i)%values(component,j)
                         end if
@@ -304,7 +304,8 @@ contains
                         do j = 1, size(data%cell_ids)
                             value = 0d0
                             if (component == 4) then
-                                value = norm2(cell_vectors(i)%values(:,j))
+                                value = vector_magnitude( &
+                                    cell_vectors(i)%values(:,j))
                             else if (component <= &
                                 size(cell_vectors(i)%values,1)) then
                                 value = cell_vectors(i)%values(component,j)
@@ -387,7 +388,8 @@ contains
                 return
             end if
             do j = 1, count
-                if (.not. ieee_is_finite(norm2(vectors(i)%values(:,j)))) then
+                if (.not. ieee_is_finite( &
+                    vector_magnitude(vectors(i)%values(:,j)))) then
                     error = 'VTU vector magnitude is not representable'
                     return
                 end if
@@ -413,6 +415,21 @@ contains
             end do
         end do
     end subroutine
+! ------------------------------------------------------------------------------
+    pure function vector_magnitude(vector) result(magnitude)
+        !! Compute a Euclidean norm without intermediate overflow or underflow.
+        !! NORM2 is not used because some compilers square the components
+        !! without scaling them first.
+        real(real64), intent(in) :: vector(:)
+            !! Vector components.
+        real(real64) :: magnitude
+            !! Euclidean norm, infinite only if it is not representable.
+        integer :: i
+        magnitude = 0d0
+        do i = 1, size(vector)
+            magnitude = hypot(magnitude,vector(i))
+        end do
+    end function
 ! ------------------------------------------------------------------------------
     function vector_name(base, component) result(name)
         !! Construct a vector or generated scalar field name.
