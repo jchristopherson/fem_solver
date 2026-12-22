@@ -259,7 +259,7 @@ contains
                     do j = 1, size(data%node_ids)
                         value = 0d0
                         if (component == 4) then
-                            value = norm2(vectors(i)%values(:,j))
+                            value = vector_magnitude(vectors(i)%values(:,j))
                         else if (component <= size(vectors(i)%values,1)) then
                             value = vectors(i)%values(component,j)
                         end if
@@ -304,7 +304,7 @@ contains
                         do j = 1, size(data%cell_ids)
                             value = 0d0
                             if (component == 4) then
-                                value = norm2(cell_vectors(i)%values(:,j))
+                                value = vector_magnitude(cell_vectors(i)%values(:,j))
                             else if (component <= &
                                 size(cell_vectors(i)%values,1)) then
                                 value = cell_vectors(i)%values(component,j)
@@ -387,7 +387,7 @@ contains
                 return
             end if
             do j = 1, count
-                if (.not. ieee_is_finite(norm2(vectors(i)%values(:,j)))) then
+                if (.not. ieee_is_finite(vector_magnitude(vectors(i)%values(:,j)))) then
                     error = 'VTU vector magnitude is not representable'
                     return
                 end if
@@ -413,6 +413,17 @@ contains
             end do
         end do
     end subroutine
+! ------------------------------------------------------------------------------
+    function vector_magnitude(values) result(magnitude)
+        !! Compute the Euclidean norm without overflowing intermediate squares.
+        real(real64), intent(in) :: values(:)
+            !! Finite vector components.
+        real(real64) :: magnitude, scale
+
+        scale = maxval(abs(values))
+        magnitude = 0d0
+        if (scale > 0d0) magnitude = scale * sqrt(sum((values / scale)**2))
+    end function
 ! ------------------------------------------------------------------------------
     function vector_name(base, component) result(name)
         !! Construct a vector or generated scalar field name.

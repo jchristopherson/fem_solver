@@ -252,6 +252,20 @@ contains
         )
         call require(len(message) > 0, 'reject cell field name collision')
         call expect_real_array('cell_vector_magnitude',[5d0,13d0],.false.)
+        vector(1)%values = reshape([1d200,1d200,1d-200,1d-200],[2,2])
+        call vtk%write_with_vectors( &
+            'vectors-test.vtu', model, message, cell_vectors=vector &
+        )
+        call require(message == '', 'write extreme cell magnitudes: '//message)
+        call expect_real_array('cell_vector_magnitude', &
+            [sqrt(2d0)*1d200,sqrt(2d0)*1d-200],.false.)
+        vector(1)%values(:,1) = [huge(1d0),huge(1d0)]
+        call vtk%write_with_vectors( &
+            'vectors-test.vtu', model, message, cell_vectors=vector &
+        )
+        call require(len(message) > 0, 'reject unrepresentable cell magnitude')
+        call expect_real_array('cell_vector_magnitude', &
+            [sqrt(2d0)*1d200,sqrt(2d0)*1d-200],.false.)
         scalar(1)%name = 'cell_scalar'
         scalar(1)%values(1) = ieee_value(0d0,ieee_quiet_nan)
         call vtk%write_with_vectors( &
@@ -332,9 +346,16 @@ contains
         call require(len(message) > 0, 'reject invalid vector shape')
         vectors(2)%values = spread([0d0,0d0,0d0],2,4)
         vectors(2)%values(:,1) = [1d200,1d200,0d0]
+        vectors(2)%values(:,2) = [1d-200,1d-200,0d0]
         call vtk%write_with_vectors('vectors-test.vtu',model,message,vectors=vectors)
-        call require(message == '', 'write representable large magnitude: '//message)
-        call expect_real_array('mode2_magnitude',[sqrt(2d0)*1d200,0d0,0d0,0d0],.false.)
+        call require(message == '', 'write extreme magnitudes: '//message)
+        call expect_real_array('mode2_magnitude', &
+            [sqrt(2d0)*1d200,sqrt(2d0)*1d-200,0d0,0d0],.false.)
+        vectors(2)%values(:,1) = [huge(1d0),huge(1d0),0d0]
+        call vtk%write_with_vectors('vectors-test.vtu',model,message,vectors=vectors)
+        call require(len(message) > 0, 'reject unrepresentable nodal magnitude')
+        call expect_real_array('mode2_magnitude', &
+            [sqrt(2d0)*1d200,sqrt(2d0)*1d-200,0d0,0d0],.false.)
         vectors(2)%values = reshape([1d0,2d0,2d0,0d0,0d0,0d0, &
             2d0,3d0,6d0,-2d0,-3d0,-6d0],[3,4])
         scalar(1)%name = 'temperature'
@@ -369,8 +390,12 @@ contains
             do i = 1, size(expected)
                 read(u,*,iostat=status) actual
                 call require(status == 0, 'read vector array entry')
-                call require(abs(actual-expected(i)) <= &
-                    1d-12*max(1d0,abs(expected(i))), 'vector array value')
+                if (expected(i) == 0d0) then
+                    call require(actual == 0d0, 'vector array value')
+                else
+                    call require(abs(actual/expected(i)-1d0) <= 1d-12, &
+                        'vector array value')
+                end if
             end do
             read(u,'(a)',iostat=status) text
             call require(status == 0 .and. trim(text) == '</DataArray>', &
