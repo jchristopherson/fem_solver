@@ -33,6 +33,33 @@ contains
     end subroutine
 end module
 
+module finite_test_traction
+    !! Time-dependent traction used to check load reuse.
+    use iso_fortran_env, only : real64
+    use fem_kernel, only : boundary_value
+    implicit none
+    type, extends(boundary_value) :: ramped_traction
+        !! Traction proportional to time.
+        real(real64) :: rate = 1d0
+            !! Traction per unit time.
+    contains
+        procedure :: evaluate => evaluate_ramp
+    end type
+contains
+    function evaluate_ramp(this, position, time) result(value)
+        !! Evaluate the traction at one time.
+        class(ramped_traction), intent(in) :: this
+            !! Traction data.
+        real(real64), intent(in) :: position(3)
+            !! Physical position.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        real(real64) :: value
+            !! Traction component.
+        value = this%rate*time*(1d0+0d0*position(1))
+    end function
+end module
+
 module finite_dynamic_constraint
     !! A fixed displacement component for GGL elasticity comparisons.
     use iso_fortran_env, only : real64
@@ -125,6 +152,7 @@ program fem_finite_strain_tests
         elasticity_dynamic_problem
     use fem_finite_strain_material, only : finite_plane_stress_response
     use finite_test_temperature, only : failing_temperature
+    use finite_test_traction, only : ramped_traction
     use finite_dynamic_constraint, only : fixed_component
     implicit none
 
@@ -141,6 +169,7 @@ program fem_finite_strain_tests
     call test_local_singular()
     call test_dynamics(2)
     call test_dynamics(3)
+    call test_small_strain_reuse()
 contains
 ! ------------------------------------------------------------------------------
     subroutine test_planar(formulation)
@@ -359,6 +388,127 @@ contains
             call require(error == '', 'GGL elastic trajectory: '//error)
             call require(maxval(abs(us-expected)) < 1d-6, &
                 'GGL elasticity agrees with reduced BDF')
+        end do
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine test_small_strain_reuse()
+        !! Change each problem input after an evaluation and check that no
+        !! stale stiffness or load is reused.
+        type(elasticity_dynamic_problem) :: problem
+        type(csr_matrix) :: tangent
+        real(real64), allocatable :: points(:,:), u(:), force(:)
+        integer :: status
+        character(:), allocatable :: error
+
+        call make_mesh(cell_quadrilateral,problem%data%model,points)
+        ! Add the edge between the first two nodes to carry a traction.
+        problem%data%model%cell_ids = [10_int64,20_int64]
+        problem%data%model%cell_types = [cell_quadrilateral,cell_line]
+        problem%data%model%offsets = [1,5,7]
+        problem%data%model%connectivity = [1,2,3,4,1,2]
+        problem%data%dimension = 2
+        problem%data%field_name = 'u'
+        allocate(problem%data%isotropic(1))
+        problem%data%isotropic(1)%young = 10d0
+        problem%data%isotropic(1)%poisson = 0.25d0
+        problem%data%isotropic(1)%expansion = 0.01d0
+        call check_reuse(problem,0d0,'initial')
+        call check_reuse(problem,1d0,'later time')
+
+        problem%data%isotropic(1)%young = 20d0
+        call check_reuse(problem,1d0,'material')
+        problem%data%thickness = 2d0
+        call check_reuse(problem,1d0,'thickness')
+        problem%data%formulation = plane_stress
+        call check_reuse(problem,1d0,'formulation')
+        problem%data%model%coordinates(1,2) = 1.5d0
+        call check_reuse(problem,1d0,'coordinates')
+        problem%data%volume_degree = 6
+        call check_reuse(problem,1d0,'volume degree')
+        deallocate(problem%data%volume_degree)
+        call check_reuse(problem,1d0,'default volume degree')
+
+        problem%data%body_force(2) = -3d0
+        call check_reuse(problem,1d0,'body force')
+        problem%data%temperature_nodes = [1d0,2d0,3d0,4d0]
+        call check_reuse(problem,1d0,'temperature')
+        problem%data%temperature_nodes(3) = 7d0
+        call check_reuse(problem,1d0,'changed temperature')
+        allocate(problem%data%traction(1))
+        problem%data%traction(1)%field_name = 'u'
+        problem%data%traction(1)%component = 2
+        problem%data%traction(1)%target_ids = [20_int64]
+        problem%data%traction(1)%flux = constant_boundary_value(4d0)
+        call check_reuse(problem,1d0,'traction')
+        problem%data%traction(1)%flux = constant_boundary_value(5d0)
+        call check_reuse(problem,1d0,'traction value')
+        problem%data%traction(1)%component = 1
+        call check_reuse(problem,1d0,'traction component')
+        problem%data%traction(1)%flux = ramped_traction(3d0)
+        call check_reuse(problem,1d0,'time-dependent traction')
+        call check_reuse(problem,2d0,'time-dependent traction later')
+        problem%data%traction(1)%flux = ramped_traction(6d0)
+        call check_reuse(problem,2d0,'changed traction callback')
+        problem%data%traction(1)%flux = constant_boundary_value(5d0)
+        call check_reuse(problem,2d0,'constant traction again')
+
+        ! A failed update must neither be accepted nor break later calls.
+        allocate(u(8),force(8))
+        u = 0.1d0
+        problem%data%isotropic(1)%young = -1d0
+        call problem%residual(0d0,u,force,status,error)
+        call require(status == nonlinear_error .and. len(error) > 0, &
+            'reject invalid material after reuse')
+        call problem%tangent(0d0,u,tangent,error)
+        call require(len(error) > 0, 'reject invalid tangent after reuse')
+        problem%data%isotropic(1)%young = 20d0
+        problem%data%temperature_nodes = [1d0,2d0]
+        call problem%residual(0d0,u,force,status,error)
+        call require(status == nonlinear_error .and. len(error) > 0, &
+            'reject invalid temperature after reuse')
+        deallocate(problem%data%temperature_nodes)
+        call check_reuse(problem,0d0,'recovery')
+
+        deallocate(problem%data%isotropic)
+        allocate(problem%data%anisotropic(1))
+        call material_data(problem%data%anisotropic(1))
+        call check_reuse(problem,0d0,'anisotropic')
+        problem%data%anisotropic(1)%stiffness(1,1) = 12d0
+        call check_reuse(problem,0d0,'anisotropic material')
+    end subroutine
+! ------------------------------------------------------------------------------
+    subroutine check_reuse(problem, time, label)
+        !! Compare a used problem with a new one that has the same data.
+        type(elasticity_dynamic_problem), intent(inout) :: problem
+            !! Problem that may hold results of earlier evaluations.
+        real(real64), intent(in) :: time
+            !! Evaluation time.
+        character(*), intent(in) :: label
+            !! Description of the most recent change.
+        type(elasticity_dynamic_problem) :: fresh
+        type(csr_matrix) :: tangent, expected_tangent
+        real(real64), allocatable :: u(:), force(:), expected(:)
+        integer :: status, i, repeat
+        character(:), allocatable :: error
+
+        fresh%data = problem%data
+        u = [(0.01d0*real(i*i,real64), &
+            i=1,2*size(problem%data%model%node_ids))]
+        allocate(force(size(u)),expected(size(u)))
+        call fresh%residual(time,u,expected,status,error)
+        call require(status == nonlinear_ok, label//' reference: '//error)
+        call fresh%tangent(time,u,expected_tangent,error)
+        call require(error == '', label//' reference tangent: '//error)
+        do repeat = 1, 2
+            call problem%residual(time,u,force,status,error)
+            call require(status == nonlinear_ok, label//' force: '//error)
+            call require(maxval(abs(force-expected)) < 1d-12, &
+                label//' reuses a stale force')
+            call problem%tangent(time,u,tangent,error)
+            call require(error == '', label//' tangent: '//error)
+            call require(maxval(abs(csr_to_dense(tangent)- &
+                csr_to_dense(expected_tangent))) < 1d-12, &
+                label//' reuses a stale tangent')
         end do
     end subroutine
 ! ------------------------------------------------------------------------------

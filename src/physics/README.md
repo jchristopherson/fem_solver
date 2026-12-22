@@ -318,6 +318,10 @@ or degree 4 for quadratic solids, with a minimum degree 4 for targeted
 quadratic faces. Each disconnected body requires constraints for its six
 rigid-body modes; the solver does not establish uniqueness.
 
+`assemble_elasticity_2d` and `assemble_elasticity_3d` accept an optional
+`load_only` argument. When it is true they return only the load vector and leave the matrix empty, which avoids
+rebuilding an unchanged stiffness for each new load.
+
 ## Anisotropy and prescribed thermal expansion
 
 `anisotropic_elastic_material%stiffness` is a finite symmetric positive
@@ -515,6 +519,14 @@ component as for `finite_strain_problem`; set `finite_strain` to select
 total-Lagrangian rather than small-strain mechanics. Loading and temperature
 are evaluated at each force evaluation time. Material limitations and
 reference-load conventions above also apply to dynamics.
+
+Small-strain stiffness is constant, so it is assembled once and reused until
+the mesh, material, formulation, thickness, or volume quadrature in `data`
+changes. Constant loads are reused in the same way. A load that uses a
+temperature callback, or a traction whose `flux` is not a
+`constant_boundary_value`, is assembled again at every force evaluation
+because its dependence on time cannot be known. The problem compares its
+inputs with the previous ones, so `data` may be edited freely between runs.
 
 Supply fixed affine constraints, initial displacement and velocity, and an
 initial acceleration that satisfies reduced dynamic equilibrium; the

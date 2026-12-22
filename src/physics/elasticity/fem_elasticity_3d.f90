@@ -125,7 +125,7 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine assemble_isotropic_3d(model, materials, body_force, field_name, &
         time, matrix, rhs, error, traction, volume_degree, boundary_degree, &
-        temperature_nodes, temperature_function)
+        temperature_nodes, temperature_function, load_only)
         !! Assemble a solid using isotropic material constants.
         type(mesh), intent(in) :: model
             !! Supported three-dimensional solid mesh.
@@ -154,15 +154,18 @@ contains
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
             !! Prescribed quadrature-point temperatures.
+        logical, optional, intent(in) :: load_only
+            !! Skip the stiffness and leave the matrix empty when true.
         call assemble_solid(model,materials,body_force,field_name,time,matrix, &
             rhs,error,traction,volume_degree,boundary_degree, &
-            temperature_nodes,temperature_function)
+            temperature_nodes,temperature_function, &
+            residual_only=load_only)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_anisotropic_3d(model, materials, body_force, &
         field_name, time, matrix, rhs, error, traction, volume_degree, &
         boundary_degree, &
-        temperature_nodes, temperature_function)
+        temperature_nodes, temperature_function, load_only)
         !! Assemble a solid using anisotropic material constants.
         type(mesh), intent(in) :: model
             !! Supported three-dimensional solid mesh.
@@ -192,9 +195,12 @@ contains
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
             !! Prescribed quadrature-point temperatures.
+        logical, optional, intent(in) :: load_only
+            !! Skip the stiffness and leave the matrix empty when true.
         call assemble_solid(model,materials,body_force,field_name,time,matrix, &
             rhs,error,traction,volume_degree,boundary_degree, &
-            temperature_nodes,temperature_function)
+            temperature_nodes,temperature_function, &
+            residual_only=load_only)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_solid(model, materials, body_force, field_name, time, &
@@ -234,7 +240,7 @@ contains
         logical, optional, intent(out) :: retry
             !! True if the trial deformation reverses orientation.
         logical, optional, intent(in) :: residual_only
-            !! Skip global tangent assembly for a finite-strain trial.
+            !! Skip global matrix assembly and return only the vector.
         type(csr_pattern), optional, intent(inout) :: pattern
             !! Sparsity structure to reuse between assemblies of one mesh.
         integer, parameter :: tetra_faces(6,4) = reshape([ &
@@ -580,8 +586,8 @@ contains
                 else
                     local_rhs = local_rhs+ &
                         weight*delta*matmul(transpose(b),thermal)
-                    local_matrix = local_matrix+weight*matmul(transpose(b), &
-                        matmul(c,b))
+                    if (.not. vector_only) local_matrix = local_matrix+ &
+                        weight*matmul(transpose(b),matmul(c,b))
                 end if
             end do
             if (.not. all(ieee_is_finite(local_matrix)) .or. &

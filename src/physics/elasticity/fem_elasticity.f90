@@ -139,7 +139,7 @@ contains
     subroutine assemble_isotropic_2d(model, materials, formulation, &
         thickness, body_force, field_name, time, matrix, rhs, error, &
         traction, volume_degree, boundary_degree, temperature_nodes, &
-        temperature_function)
+        temperature_function, load_only)
         !! Assemble planar elasticity using isotropic material constants.
         type(mesh), intent(in) :: model
             !! Supported planar mesh.
@@ -172,15 +172,18 @@ contains
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
             !! Prescribed quadrature-point temperatures.
+        logical, optional, intent(in) :: load_only
+            !! Skip the stiffness and leave the matrix empty when true.
         call assemble_planar(model,materials,formulation,thickness,body_force, &
             field_name,time,matrix,rhs,error,traction,volume_degree, &
-            boundary_degree,temperature_nodes,temperature_function)
+            boundary_degree,temperature_nodes,temperature_function, &
+            residual_only=load_only)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_anisotropic_2d(model, materials, formulation, &
         thickness, body_force, field_name, time, matrix, rhs, error, &
         traction, volume_degree, boundary_degree, temperature_nodes, &
-        temperature_function)
+        temperature_function, load_only)
         !! Assemble planar elasticity using anisotropic material constants.
         type(mesh), intent(in) :: model
             !! Supported planar mesh.
@@ -214,9 +217,12 @@ contains
         class(elasticity_temperature_data), optional, intent(in) :: &
             temperature_function
             !! Prescribed quadrature-point temperatures.
+        logical, optional, intent(in) :: load_only
+            !! Skip the stiffness and leave the matrix empty when true.
         call assemble_planar(model,materials,formulation,thickness,body_force, &
             field_name,time,matrix,rhs,error,traction,volume_degree, &
-            boundary_degree,temperature_nodes,temperature_function)
+            boundary_degree,temperature_nodes,temperature_function, &
+            residual_only=load_only)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_planar(model, materials, formulation, &
@@ -266,7 +272,7 @@ contains
         logical, optional, intent(out) :: retry
             !! True if the trial deformation cannot be evaluated.
         logical, optional, intent(in) :: residual_only
-            !! Skip global tangent assembly for a finite-strain trial.
+            !! Skip global matrix assembly and return only the vector.
         type(csr_pattern), optional, intent(inout) :: pattern
             !! Sparsity structure to reuse between assemblies of one mesh.
         type(nodal_dof_map) :: map
@@ -657,8 +663,8 @@ contains
                 else
                     local_rhs = local_rhs+weight*delta* &
                         matmul(transpose(b),thermal)
-                    local_matrix = local_matrix + weight* &
-                        matmul(transpose(b),matmul(constitutive,b))
+                    if (.not. vector_only) local_matrix = local_matrix + &
+                        weight*matmul(transpose(b),matmul(constitutive,b))
                 end if
             end do
             if (.not. all(ieee_is_finite(local_matrix)) .or. &
