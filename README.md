@@ -242,13 +242,19 @@ are assumed values for a generic 40 Shore A rubber; replace them with fitted
 test data for design work. Units are N, mm and MPa.
 
 The motion is applied in adaptive increments, each started by a tangent
-predictor and solved by Newton iteration with the oneMKL PARDISO direct
-solver. The target is therefore created only when CMake finds oneMKL as the
-BLAS library. Use a Release build:
+predictor and solved by Newton iteration with LINALG's interface to the oneMKL
+PARDISO direct solver. LINALG builds that interface only when
+`LINALG_ENABLE_MKL_PARDISO` is on, which requires Intel Fortran (`ifx`) and
+oneMKL; otherwise the example is skipped. An installed LINALG must have been
+built with the same option. From an Intel oneAPI command prompt:
 
-```powershell
-cmake --build build\gfortran-fast --target bellows
-.\build\gfortran-fast\examples\bin\bellows.exe `
+```bat
+cmake -S . -B build\ifx-pardiso -G Ninja -DCMAKE_C_COMPILER=cl ^
+    -DCMAKE_Fortran_COMPILER=ifx -DCMAKE_BUILD_TYPE=Release ^
+    -DBUILD_SHARED_LIBS=OFF -DLINALG_ENABLE_MKL_PARDISO=ON ^
+    -DBUILD_FEM_SOLVER_EXAMPLES=ON
+cmake --build build\ifx-pardiso --target bellows
+build\ifx-pardiso\examples\bin\bellows.exe ^
     examples\hyperelasticity\Bellows.msh
 ```
 

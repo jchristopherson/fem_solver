@@ -5,8 +5,8 @@
 !
 ! This file has two parts:
 !
-!   1. Module bellows_pardiso connects the Intel oneMKL PARDISO direct solver
-!      to this library. New users can skip it at first and treat it as a
+!   1. Module bellows_pardiso connects LINALG's PARDISO direct solver to this
+!      library. New users can skip it at first and treat it as a
 !      black box that solves A*x = b.
 !   2. Program bellows is the analysis itself. Start reading there.
 !
@@ -17,7 +17,7 @@
 ! and open the resulting Bellows.vtu in ParaView.
 !
 module bellows_pardiso
-    !! Threaded oneMKL PARDISO backend for symmetric indefinite systems.
+    !! Direct solver for symmetric indefinite systems, using LINALG.
     !!
     !! WHY A DIRECT SOLVER? Rubber is nearly incompressible, so the analysis
     !! solves for pressure as well as displacement. The resulting matrix
@@ -27,16 +27,18 @@ module bellows_pardiso
     !! A complete LDL^T factorization costs more memory but does not have to
     !! converge, which leaves only the Newton iteration to worry about.
     !!
-    !! HOW IT CONNECTS TO THE LIBRARY. The Newton solver accepts any type that
-    !! extends linear_system_solver and supplies a SOLVE procedure. Follow the
-    !! same pattern to use a different linear solver in your own program.
+    !! HOW IT CONNECTS TO THE LIBRARY. LINALG supplies PARDISO_SOLVER, an
+    !! interface to the threaded oneMKL PARDISO solver. The Newton solver
+    !! accepts any type that extends linear_system_solver and supplies a SOLVE
+    !! procedure, so this module only has to connect the two. Follow the same
+    !! pattern to use a different linear solver in your own program.
     !!
     !! The number of threads is set by the environment variable
     !! MKL_NUM_THREADS, and defaults to one thread per physical core.
-    use iso_c_binding, only : c_ptr, c_null_ptr, c_int, c_double
     use iso_fortran_env, only : real64, int64
-    use, intrinsic :: ieee_arithmetic, only : ieee_is_finite
-    use linalg_sparse, only : csr_matrix, matmul, size
+    use linalg_sparse, only : csr_matrix, matmul
+    use linalg_errors, only : LA_NO_ERROR
+    use linalg_pardiso, only : pardiso_solver
     use fem_kernel, only : linear_system_solver, iterative_solver_info
     implicit none
     private
@@ -44,37 +46,35 @@ module bellows_pardiso
     public :: pardiso_indefinite_solver
 
     type :: pardiso_workspace
-        !! Data that PARDISO keeps between solves, plus diagnostics.
+        !! Data that is kept between solves, plus diagnostics.
         !!
         !! A direct solution has two stages. The ANALYSIS looks only at where
         !! the nonzeros are and finds an equation order that limits fill-in.
         !! The FACTORIZATION uses the actual numbers. Newton iterations change
         !! the numbers but not the nonzero locations, so the analysis can be
         !! done once and kept here.
-        type(c_ptr) :: handle(64) = c_null_ptr
-            !! Internal PARDISO memory addresses, which must not be modified.
-        integer(c_int) :: order = 0
-            !! Order of the analyzed matrix, or zero before the first analysis.
-        integer(c_int), allocatable, dimension(:) :: ia
-            !! Row pointers of the analyzed matrix.
-        integer(c_int), allocatable, dimension(:) :: ja
-            !! Column indices of the analyzed matrix.
+        type(pardiso_solver) :: backend
+            !! LINALG solver, which owns the analysis and the factors.
         integer :: analyses = 0
             !! Number of analyses performed.
         integer :: solves = 0
             !! Number of successful solutions.
-        integer :: negative_pivots = 0
-            !! Negative eigenvalue count of the latest factored matrix.
         real(real64) :: seconds = 0d0
             !! Total wall-clock time spent in the solver.
-    contains
-        procedure :: release => release_pardiso
+        real(real64) :: worst_residual = 0d0
+            !! Largest accepted residual norm relative to the RHS norm.
+        real(real64) :: worst_asymmetry = 0d0
+            !! Largest difference between mirrored entries, relative to the
+            !! largest entry of the matrix.
     end type
 
     type, extends(linear_system_solver) :: pardiso_indefinite_solver
         !! Direct solver that verifies the true residual of every solution.
         real(real64) :: relative_tolerance = 1d-8
             !! Largest acceptable residual norm relative to the RHS norm.
+        real(real64) :: symmetry_tolerance = 1d-12
+            !! Largest acceptable difference between mirrored entries,
+            !! relative to the largest entry of the matrix.
         type(pardiso_workspace), pointer :: workspace => null()
             !! Required caller-owned workspace. The library passes the solver
             !! as read-only data, so anything that changes from one solve to
@@ -82,48 +82,6 @@ module bellows_pardiso
     contains
         procedure :: solve => solve_pardiso
     end type
-
-    ! PARDISO is a C library. This interface tells the Fortran compiler exactly
-    ! how to call it.
-    interface
-        subroutine pardiso(pt, maxfct, mnum, mtype, phase, n, a, ia, ja, &
-            perm, nrhs, iparm, msglvl, b, x, error) bind(c, name='pardiso')
-            !! The oneMKL LP64 PARDISO entry point.
-            import :: c_ptr, c_int, c_double
-            type(c_ptr), intent(inout) :: pt(64)
-                !! Opaque solver handle, null before the first call.
-            integer(c_int), intent(in) :: maxfct
-                !! Maximum number of stored factorizations.
-            integer(c_int), intent(in) :: mnum
-                !! Selected factorization.
-            integer(c_int), intent(in) :: mtype
-                !! Matrix type; -2 is real symmetric indefinite.
-            integer(c_int), intent(in) :: phase
-                !! Requested solver phase.
-            integer(c_int), intent(in) :: n
-                !! Matrix order.
-            real(c_double), intent(in) :: a(*)
-                !! Upper-triangular CSR values.
-            integer(c_int), intent(in) :: ia(*)
-                !! One-based CSR row pointers.
-            integer(c_int), intent(in) :: ja(*)
-                !! One-based, increasing CSR column indices.
-            integer(c_int), intent(inout) :: perm(*)
-                !! Unused permutation workspace.
-            integer(c_int), intent(in) :: nrhs
-                !! Number of right-hand sides.
-            integer(c_int), intent(inout) :: iparm(64)
-                !! Solver controls and diagnostics.
-            integer(c_int), intent(in) :: msglvl
-                !! Zero for silent operation.
-            real(c_double), intent(inout) :: b(*)
-                !! Right-hand side.
-            real(c_double), intent(inout) :: x(*)
-                !! Solution.
-            integer(c_int), intent(out) :: error
-                !! Zero on success.
-        end subroutine
-    end interface
 contains
 ! ------------------------------------------------------------------------------
     subroutine solve_pardiso(this, matrix, rhs, solution, info, error)
@@ -139,112 +97,71 @@ contains
         real(real64), allocatable, intent(out), dimension(:) :: solution
             !! Verified solution, unallocated on failure.
         type(iterative_solver_info), intent(out) :: info
-            !! Convergence flag, backend status, and true residual norm.
+            !! Convergence flag, LINALG status, and true residual norm.
         character(:), allocatable, intent(out) :: error
             !! Empty on success, otherwise a diagnostic.
-        integer(c_int) :: iparm(64), status
-        integer(c_int), allocatable, dimension(:) :: ia, ja, perm
-        real(c_double), allocatable, dimension(:) :: a, b, x
+        type(csr_matrix) :: symmetric
+        real(real64), allocatable, dimension(:) :: x
+        real(real64) :: asymmetry
         integer(int64) :: start, finish, rate
-        integer :: n, i, p, used
+        integer :: status, ignored
         logical :: reused
-        character(32) :: text
+        character(80) :: text
 
         call system_clock(start,rate)
         error = ''
+        info%converged = .false.
         if (.not. associated(this%workspace)) then
             error = 'The PARDISO workspace is not associated'
             return
         end if
-        n = size(matrix,1)
-        if (size(matrix,2) /= n .or. size(rhs) /= n) then
-            error = 'PARDISO system dimensions do not match'
+        call symmetrize(matrix,symmetric,asymmetry,error)
+        if (len(error) /= 0) return
+        if (asymmetry > this%symmetry_tolerance) then
+            write(text,'(es10.3)') asymmetry
+            error = 'The matrix is not symmetric; relative error '//trim(text)
             return
         end if
-
-        ! The library stores the complete matrix, but for a symmetric matrix
-        ! PARDISO wants only the diagonal and the entries above it. The first
-        ! pass counts those entries and the second pass copies them. Both use
-        ! compressed sparse row (CSR) storage: ia(i) is the position in A and
-        ! JA of the first entry of row i, and ja(p) is the column of a(p).
-        allocate(ia(n+1),perm(n),x(n))
-        used = 0
-        do i = 1, n
-            ia(i) = used+1
-            do p = matrix%row_indices(i), matrix%row_indices(i+1)-1
-                if (matrix%column_indices(p) >= i) used = used+1
-            end do
-        end do
-        ia(n+1) = used+1
-        allocate(a(used),ja(used))
-        used = 0
-        do i = 1, n
-            do p = matrix%row_indices(i), matrix%row_indices(i+1)-1
-                if (matrix%column_indices(p) < i) cycle
-                used = used+1
-                ja(used) = matrix%column_indices(p)
-                a(used) = matrix%values(p)
-            end do
-        end do
-
-        perm = 0
-        x = 0d0
-        b = rhs
-        iparm = 0
-        iparm(1) = 1    ! Use the settings below instead of the defaults.
-        iparm(2) = 3    ! Order the equations by threaded nested dissection.
-        iparm(8) = 5    ! Allow up to 5 steps of iterative refinement.
-        iparm(10) = 8   ! Perturb pivots smaller than 1e-8.
-        iparm(11) = 1   ! Scale the matrix so its entries have similar sizes.
-        iparm(13) = 1   ! Move large entries near the diagonal (matching).
-        iparm(21) = 1   ! Bunch-Kaufman 1x1 and 2x2 pivoting.
+        allocate(x(size(rhs)))
 
         associate (work => this%workspace)
-        ! Keep the previous analysis only if the nonzeros have not moved.
-        reused = work%order == n
-        if (reused) reused = size(work%ja) == used
-        if (reused) reused = all(work%ia == ia) .and. all(work%ja == ja)
+        work%worst_asymmetry = max(work%worst_asymmetry,asymmetry)
+        ! Try the analysis from an earlier solve first. LINALG refuses it if
+        ! the nonzeros have moved, in which case the matrix is analyzed again.
+        reused = work%backend%is_analyzed()
         do
-            status = 0
+            status = LA_NO_ERROR
             if (.not. reused) then
-                call work%release()
-                ! Phase 11: analysis. Matrix type -2 means real, symmetric
-                ! and indefinite.
-                call pardiso(work%handle,1,1,-2,11,n,a,ia,ja,perm,1,iparm,0, &
-                    b,x,status)
-                work%order = n
-                work%ia = ia
-                work%ja = ja
+                call work%backend%analyze( &
+                    symmetric,status,matrix_type='symmetric_indefinite' &
+                )
                 work%analyses = work%analyses+1
             end if
-            ! Phase 23: numerical factorization, then solution.
-            if (status == 0) &
-                call pardiso(work%handle,1,1,-2,23,n,a,ia,ja,perm,1,iparm,0, &
-                    b,x,status)
+            if (status == LA_NO_ERROR) &
+                call work%backend%factor(symmetric,status)
+            if (status == LA_NO_ERROR) &
+                call work%backend%solve(rhs,x,status)
             info%status = status
-            info%converged = .false.
-            if (status == 0) then
-                work%negative_pivots = iparm(23)
-                if (all(ieee_is_finite(x))) then
-                    ! Never trust a solver blindly: measure A*x-b directly.
-                    ! Using the full matrix also detects lost symmetry.
-                    info%residual_norm = norm2(matmul(matrix,x)-rhs)
-                    info%converged = info%residual_norm <= &
-                        this%relative_tolerance*norm2(rhs)
-                end if
+            if (status == LA_NO_ERROR) then
+                ! Never trust a solver blindly: measure A*x-b directly, using
+                ! the original matrix.
+                info%residual_norm = norm2(matmul(matrix,x)-rhs)
+                info%converged = info%residual_norm <= &
+                    this%relative_tolerance*norm2(rhs)
             end if
-            ! Scaling and matching are chosen during the analysis from the
-            ! values at that time. If they no longer suit the matrix, analyze
-            ! it again before giving up.
             if (info%converged .or. .not. reused) exit
             reused = .false.
         end do
         if (.not. info%converged) then
-            write(text,'(i0)') status
-            error = 'PARDISO failed or was inaccurate; status '//trim(text)
-            call work%release()
+            write(text,'(2(a,i0),a,es10.3)') 'LINALG status ',status, &
+                ', PARDISO status ',work%backend%backend_status(), &
+                ', residual norm ',info%residual_norm
+            error = 'PARDISO failed or was inaccurate; '//trim(text)
+            call work%backend%release(ignored)
             return
         end if
+        if (norm2(rhs) > 0d0) work%worst_residual = &
+            max(work%worst_residual,info%residual_norm/norm2(rhs))
         call move_alloc(x,solution)
         call system_clock(finish)
         work%solves = work%solves+1
@@ -253,28 +170,58 @@ contains
         end associate
     end subroutine
 ! ------------------------------------------------------------------------------
-    subroutine release_pardiso(this)
-        !! Free the PARDISO memory. The factors of a large 3D model can occupy
-        !! gigabytes, so release them as soon as they are no longer needed.
-        class(pardiso_workspace), intent(inout) :: this
-            !! Workspace to empty; its diagnostics are retained.
-        integer(c_int) :: iparm(64), unused(1), status
-        real(c_double) :: values(1), b(1), x(1)
+    subroutine symmetrize(matrix, symmetric, asymmetry, error)
+        !! Copy a matrix, replacing each mirrored pair of entries with its
+        !! average.
+        !!
+        !! The tangent is symmetric in exact arithmetic, but A(i,j) and A(j,i)
+        !! are sums of rounded numbers and can differ in the last digits.
+        !! LINALG compares them almost exactly, entry by entry, and would
+        !! reject such a matrix.
+        type(csr_matrix), intent(in) :: matrix
+            !! Square matrix with a symmetric structure, sorted by column.
+        type(csr_matrix), intent(out) :: symmetric
+            !! Exactly symmetric copy, meaningful only on success.
+        real(real64), intent(out) :: asymmetry
+            !! Largest difference between mirrored entries, relative to the
+            !! largest entry of the matrix.
+        character(:), allocatable, intent(out) :: error
+            !! Empty on success, otherwise a diagnostic.
+        integer, allocatable, dimension(:) :: next
+        integer :: i, j, p, q, n
+        real(real64) :: largest
 
-        if (this%order /= 0) then
-            iparm = 0
-            unused = 0
-            values = 0d0
-            b = 0d0
-            x = 0d0
-            ! Phase -1 releases everything and reads none of the arrays.
-            call pardiso(this%handle,1,1,-2,-1,this%order,values,unused, &
-                unused,unused,1,iparm,0,b,x,status)
-        end if
-        this%handle = c_null_ptr
-        this%order = 0
-        if (allocated(this%ia)) deallocate(this%ia)
-        if (allocated(this%ja)) deallocate(this%ja)
+        error = ''
+        asymmetry = 0d0
+        symmetric = matrix
+        n = size(matrix%row_indices)-1
+        ! Rows are visited in increasing order and columns are sorted, so the
+        ! mirror images within row j are met from left to right. NEXT(j) is
+        ! the first entry of row j that has not yet been matched, which avoids
+        ! searching for it.
+        next = matrix%row_indices(:n)
+        do i = 1, n
+            do p = matrix%row_indices(i), matrix%row_indices(i+1)-1
+                j = matrix%column_indices(p)
+                if (j <= i) cycle
+                q = next(j)
+                if (q >= matrix%row_indices(j+1)) then
+                    error = 'The matrix structure is not symmetric'
+                    return
+                end if
+                if (matrix%column_indices(q) /= i) then
+                    error = 'The matrix structure is not symmetric'
+                    return
+                end if
+                next(j) = q+1
+                asymmetry = max(asymmetry, &
+                    abs(matrix%values(p)-matrix%values(q)))
+                symmetric%values(p) = (matrix%values(p)+matrix%values(q))/2d0
+                symmetric%values(q) = symmetric%values(p)
+            end do
+        end do
+        largest = maxval(abs(matrix%values))
+        if (largest > 0d0) asymmetry = asymmetry/largest
     end subroutine
 end module
 
@@ -519,7 +466,10 @@ program bellows
         if (info%iterations <= 5) &
             increment = min(largest_increment,1.5d0*increment)
     end do
-    call workspace%release()
+    ! The factors of a large 3D model can occupy gigabytes, so release them as
+    ! soon as they are no longer needed.
+    call workspace%backend%release(status)
+    if (status /= 0) error stop 'The PARDISO memory could not be released'
 
     ! -------------------------------------------------- STEP 5: REACTION FORCES
     ! At equilibrium the residual is zero at every free DOF. At a prescribed
@@ -552,13 +502,12 @@ program bellows
     write(*,'(a,3es14.5)') 'Force on fixed surface XYZ (N):  ',support
     write(*,'(a,es14.5)') 'Free-DOF force residual norm (N): ',force_residual
     write(*,'(a,es14.5)') 'Scaled volume residual norm:      ',volume_residual
-    ! A useful stability check: in a stable equilibrium the mixed matrix has
-    ! exactly one negative eigenvalue per pressure unknown. More than that
-    ! suggests that the part has buckled.
-    write(*,'(2(a,i0))') 'Negative eigenvalues: ', &
-        workspace%negative_pivots,', pressure unknowns: ',n-nu
     write(*,'(2(a,i0),a,f0.1,a)') 'Direct solves: ',workspace%solves, &
         ', analyses: ',workspace%analyses,', time: ',workspace%seconds,' s'
+    write(*,'(a,es10.3)') 'Largest relative linear residual: ', &
+        workspace%worst_residual
+    write(*,'(a,es10.3)') 'Largest relative matrix asymmetry: ', &
+        workspace%worst_asymmetry
     write(*,'(a,a)') 'Wrote ',trim(output_path)
 contains
 ! ------------------------------------------------------------------------------

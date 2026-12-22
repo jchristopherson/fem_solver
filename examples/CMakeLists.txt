@@ -42,17 +42,22 @@ target_link_libraries(beam_dynamics PRIVATE ${PROJECT_NAME})
 add_executable(shell_dynamics shell_dynamics.f90)
 target_link_libraries(shell_dynamics PRIVATE ${PROJECT_NAME})
 
-# The bellows factors its saddle-point tangents with oneMKL PARDISO, so it
-# requires the oneMKL libraries that also serve as BLAS and LAPACK.
-find_package(BLAS QUIET)
-if(BLAS_LIBRARIES MATCHES "mkl")
+# The bellows factors its saddle-point tangents with LINALG's interface to
+# oneMKL PARDISO, which LINALG builds only on request and with Intel Fortran.
+if(LINALG_ENABLE_MKL_PARDISO)
     add_executable(bellows hyperelasticity/bellows.f90)
-    target_link_libraries(bellows PRIVATE ${PROJECT_NAME} ${BLAS_LIBRARIES})
+    target_link_libraries(bellows PRIVATE ${PROJECT_NAME})
     set_target_properties(bellows PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
     )
+    # Intel Fortran places temporary arrays on the stack, and vectors of this
+    # model exceed the 1 MB that Windows provides by default.
+    if(WIN32)
+        target_link_options(bellows PRIVATE "LINKER:/STACK:268435456")
+    endif()
 else()
-    message(STATUS "oneMKL was not found. Skipping the bellows example.")
+    message(STATUS
+        "LINALG_ENABLE_MKL_PARDISO is off. Skipping the bellows example.")
 endif()
 # Keep executables with their runtime DLLs, away from older build-tree copies.
 set_target_properties(steady_diffusion piecewise_diffusion
