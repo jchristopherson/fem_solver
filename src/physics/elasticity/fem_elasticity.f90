@@ -11,7 +11,7 @@ module fem_elasticity
     use fem_elements, only : reference_element, create_element
     use fem_mapping, only : map_gradients_2d
     use fem_quadrature, only : quadrature_rule, create_quadrature
-    use fem_assembly, only : nodal_dof_map, csr_assembler
+    use fem_assembly, only : nodal_dof_map, csr_assembler, csr_pattern
     use fem_boundary_conditions, only : neumann_condition
     use fem_elasticity_materials, only : isotropic_elastic_material, &
         anisotropic_elastic_material, elasticity_temperature_data, &
@@ -38,7 +38,7 @@ contains
     subroutine finite_isotropic_2d(model, materials, formulation, thickness, &
         displacement, body_force, field_name, time, tangent, residual, error, &
         traction, volume_degree, boundary_degree, temperature_nodes, &
-        temperature_function, retry, residual_only)
+        temperature_function, retry, residual_only, pattern)
         !! Assemble isotropic finite-strain planar residual and tangent.
         type(mesh), intent(in) :: model
             !! Reference planar mesh.
@@ -77,16 +77,18 @@ contains
             !! True when the trial deformation cannot be evaluated.
         logical, optional, intent(in) :: residual_only
             !! Skip global tangent assembly when true.
+        type(csr_pattern), optional, intent(inout) :: pattern
+            !! Sparsity structure to reuse between assemblies of one mesh.
         call assemble_planar(model,materials,formulation,thickness,body_force, &
             field_name,time,tangent,residual,error,traction,volume_degree, &
             boundary_degree,temperature_nodes,temperature_function, &
-            displacement,retry,residual_only)
+            displacement,retry,residual_only,pattern)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine finite_anisotropic_2d(model, materials, formulation, thickness, &
         displacement, body_force, field_name, time, tangent, residual, error, &
         traction, volume_degree, boundary_degree, temperature_nodes, &
-        temperature_function, retry, residual_only)
+        temperature_function, retry, residual_only, pattern)
         !! Assemble anisotropic finite-strain planar residual and tangent.
         type(mesh), intent(in) :: model
             !! Reference planar mesh.
@@ -126,10 +128,12 @@ contains
             !! True when the trial deformation cannot be evaluated.
         logical, optional, intent(in) :: residual_only
             !! Skip global tangent assembly when true.
+        type(csr_pattern), optional, intent(inout) :: pattern
+            !! Sparsity structure to reuse between assemblies of one mesh.
         call assemble_planar(model,materials,formulation,thickness,body_force, &
             field_name,time,tangent,residual,error,traction,volume_degree, &
             boundary_degree,temperature_nodes,temperature_function, &
-            displacement,retry,residual_only)
+            displacement,retry,residual_only,pattern)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_isotropic_2d(model, materials, formulation, &
@@ -218,7 +222,8 @@ contains
     subroutine assemble_planar(model, materials, formulation, &
         thickness, body_force, field_name, time, matrix, rhs, error, &
         traction, volume_degree, boundary_degree, temperature_nodes, &
-        temperature_function, finite_state, retry, residual_only)
+        temperature_function, finite_state, retry, residual_only, &
+        pattern)
         !! Assemble K*u=f for plane stress or plane strain.
         !! Displacements have two DOFs per node, ordered x then y. Material
         !! arrays contain either one material or one entry per mesh cell.
@@ -262,6 +267,8 @@ contains
             !! True if the trial deformation cannot be evaluated.
         logical, optional, intent(in) :: residual_only
             !! Skip global tangent assembly for a finite-strain trial.
+        type(csr_pattern), optional, intent(inout) :: pattern
+            !! Sparsity structure to reuse between assemblies of one mesh.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         class(reference_element), allocatable :: element, line
@@ -458,7 +465,13 @@ contains
             allocate(assembled_rhs(map%size()))
             assembled_rhs = 0d0
         else
-            call assembler%initialize(map%size(),error)
+            if (present(pattern)) then
+                call map%update_pattern(model,2,pattern,error)
+                if (len(error) /= 0) return
+                call assembler%initialize_with_pattern(pattern,error)
+            else
+                call assembler%initialize(map%size(),error)
+            end if
             if (len(error) /= 0) return
         end if
         current_kind = 0

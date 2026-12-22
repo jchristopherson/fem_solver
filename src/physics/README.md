@@ -415,7 +415,8 @@ For equilibrium solves, populate `finite_strain_problem` with the mesh,
 dimension, field name, exactly one material array and optional loads and
 temperatures. Use a kernel `constraint_manager`, `newton_solver`, and
 `linear_system_solver`; the adapter uses residual-only trial evaluations
-and lets Newton backtrack retryable trials. As with other Newton problems,
+and lets Newton backtrack retryable trials. It keeps the tangent sparsity
+pattern between iterations and rebuilds it if the mesh changes. As with other Newton problems,
 an invalid initial iterate or a failed tangent terminates the solve, and
 constraints must remove the rigid-body modes. The optional final residual
 contains support reactions. See the
@@ -485,6 +486,14 @@ pressure gauge only when that mode exists, and verify volume compatibility
 and the full pressure residual afterward. The default GMRES solver can solve
 small indefinite systems, but its optional ILUT factorization can fail on the
 zero pressure diagonal, and it is not a scalable block preconditioner.
+
+OpenMP threads share the element calculations; results and diagnostics do not
+depend on the number of threads. The problem keeps the tangent sparsity
+pattern between Newton iterations and rebuilds it if the mesh changes. When
+calling `assemble_mixed_hyperelastic` directly, pass the optional `pattern`
+argument to obtain the same reuse. The
+[bellows example](../../examples/hyperelasticity/bellows.f90) applies this to
+an imported 3D mesh with a direct solver, load stepping and stress recovery.
 
 Quadrature defaults to degree 4 and may be increased to 13. It is not
 generally exact for these nonlinear integrands, so check quadrature and mesh
@@ -740,7 +749,8 @@ and `source` components; optionally set `neumann`, `robin`,
 Supply a kernel `constraint_manager` for essential constraints and a linear
 solver suitable for a nonsymmetric tangent. Newton's line search evaluates
 trials through `assemble_nonlinear_diffusion_residual`, which does not build
-a global tangent. A nonpositive trial conductivity is retryable when both
+a global tangent. The problem keeps the tangent sparsity pattern between
+iterations and rebuilds it if the mesh changes. A nonpositive trial conductivity is retryable when both
 the conductivity and its derivative are finite; errors returned by a
 material callback are fatal. The residual-only routine
 is also available directly, with an optional `retry` output. Material

@@ -98,9 +98,14 @@ VTK XML output. Gmsh and ParaView are optional tools, not runtime dependencies.
 ## OpenMP and threading
 
 OpenMP is required to build and link the library, but that does not mean every
-analysis automatically uses multiple cores. FEM element assembly is currently
-serial, and a `csr_assembler` instance is not thread-safe; do not add
-contributions to the same assembler concurrently. LINALG, which provides the
+analysis automatically uses multiple cores. Mixed hyperelastic problems share
+their element calculations between threads, with results that do not depend on
+the thread count. Other physics assemblers are serial, partly because they can
+call user-supplied functions that may not be thread-safe. A `csr_assembler`
+instance is not thread-safe; do not add contributions to the same assembler
+concurrently. The kernel's
+[`csr_pattern`](src/kernel/README.md#reusing-the-sparsity-pattern-and-threaded-assembly)
+supports threaded assembly in your own code. LINALG, which provides the
 sparse and iterative solvers, does use OpenMP in size-dependent operations
 such as sparse matrix-vector products, Krylov dot products and norms, and
 some preconditioner work. It uses work thresholds to avoid parallel-region
@@ -110,8 +115,8 @@ may run serially even in a large solve. The actual parallelism therefore
 depends on both problem size and structure, and more threads are not
 guaranteed to speed up every solve.
 
-Set `OMP_NUM_THREADS` before starting the program to limit LINALG's OpenMP
-team (for example, `$env:OMP_NUM_THREADS = "4"` in PowerShell or
+Set `OMP_NUM_THREADS` before starting the program to limit the OpenMP team
+used for assembly and by LINALG (for example, `$env:OMP_NUM_THREADS = "4"` in PowerShell or
 `OMP_NUM_THREADS=4` in a POSIX shell). Benchmark realistic problem sizes and
 thread counts. If the linked BLAS is also threaded, configure its thread
 limit as well to avoid oversubscription. For concurrent independent solves,
@@ -225,6 +230,30 @@ cell-data **Threshold** of 1 on `recovered_field_valid` to show the solid
 cells. Stress averaging smooths gradients, and the ideal fixed boundary can
 produce singular peaks. Force balance and solver convergence are checked, but
 do not establish mesh convergence or validate peak stress.
+
+### Large-deformation rubber bellows example
+
+[`bellows.f90`](examples/hyperelasticity/bellows.f90) is a commented
+introduction to large nonlinear models. It imports
+[`Bellows.msh`](examples/hyperelasticity/Bellows.msh), fixes physical surface
+51, and moves surface 52 by (5, 5, 10) mm. The rubber is a nearly
+incompressible Mooney-Rivlin material in mixed T10/P1 elements. Its constants
+are assumed values for a generic 40 Shore A rubber; replace them with fitted
+test data for design work. Units are N, mm and MPa.
+
+The motion is applied in adaptive increments, each started by a tangent
+predictor and solved by Newton iteration with the oneMKL PARDISO direct
+solver. The target is therefore created only when CMake finds oneMKL as the
+BLAS library. Use a Release build:
+
+```powershell
+cmake --build build\gfortran-fast --target bellows
+.\build\gfortran-fast\examples\bin\bellows.exe `
+    examples\hyperelasticity\Bellows.msh
+```
+
+This writes `Bellows.vtu` beside the mesh. In ParaView, use **Warp By Vector**
+with `displacement` and a scale factor of 1.
 
 Opt-in performance benchmarks and measurement guidance are described in the
 [benchmark guide](benchmarks/README.md).

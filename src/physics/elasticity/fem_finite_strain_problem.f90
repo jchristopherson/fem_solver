@@ -5,6 +5,7 @@ module fem_finite_strain_problem
     use iso_fortran_env, only : real64
     use linalg_sparse, only : csr_matrix
     use fem_mesh, only : mesh
+    use fem_assembly, only : csr_pattern
     use fem_boundary_conditions, only : neumann_condition
     use fem_nonlinear_solvers, only : nonlinear_problem, nonlinear_ok, &
         nonlinear_retry, nonlinear_error
@@ -44,6 +45,8 @@ module fem_finite_strain_problem
             !! Optional prescribed temperature callback.
         integer, allocatable :: volume_degree, boundary_degree
             !! Optional volume and boundary quadrature degrees.
+        type(csr_pattern), private :: pattern
+            !! Tangent structure reused between Newton iterations.
     contains
         procedure :: residual => finite_residual
         procedure :: tangent => finite_tangent
@@ -98,8 +101,8 @@ contains
     subroutine evaluate_problem(this, x, tangent, residual, error, retry, &
         residual_only)
         !! Dispatch the selected dimensionality and material type.
-        class(finite_strain_problem), intent(in) :: this
-            !! Problem data.
+        class(finite_strain_problem), intent(inout) :: this
+            !! Problem data and its reusable tangent structure.
         real(real64), intent(in), dimension(:) :: x
             !! Nodal trial displacement.
         type(csr_matrix), intent(out) :: tangent
@@ -134,14 +137,14 @@ contains
                     this%field_name,this%time,tangent,residual,error, &
                     this%traction,this%volume_degree,this%boundary_degree, &
                     this%temperature_nodes,this%temperature_function, &
-                    retry,residual_only)
+                    retry,residual_only,this%pattern)
             else
                 call assemble_finite_strain_2d(this%model,this%anisotropic, &
                     this%formulation,this%thickness,x,this%body_force(:2), &
                     this%field_name,this%time,tangent,residual,error, &
                     this%traction,this%volume_degree,this%boundary_degree, &
                     this%temperature_nodes,this%temperature_function, &
-                    retry,residual_only)
+                    retry,residual_only,this%pattern)
             end if
         else
             if (allocated(this%isotropic)) then
@@ -149,13 +152,15 @@ contains
                     this%body_force,this%field_name,this%time,tangent, &
                     residual,error,this%traction,this%volume_degree, &
                     this%boundary_degree,this%temperature_nodes, &
-                    this%temperature_function,retry,residual_only)
+                    this%temperature_function,retry,residual_only, &
+                    this%pattern)
             else
                 call assemble_finite_strain_3d(this%model,this%anisotropic,x, &
                     this%body_force,this%field_name,this%time,tangent, &
                     residual,error,this%traction,this%volume_degree, &
                     this%boundary_degree,this%temperature_nodes, &
-                    this%temperature_function,retry,residual_only)
+                    this%temperature_function,retry,residual_only, &
+                    this%pattern)
             end if
         end if
     end subroutine

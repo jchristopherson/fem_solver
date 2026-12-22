@@ -5,6 +5,7 @@ module fem_diffusion_nonlinear
     use iso_fortran_env, only : real64
     use linalg_sparse, only : csr_matrix
     use fem_mesh, only : mesh
+    use fem_assembly, only : csr_pattern
     use fem_boundary_conditions, only : neumann_condition, robin_condition
     use fem_nonlinear_solvers, only : nonlinear_problem, nonlinear_ok, &
         nonlinear_retry, nonlinear_error
@@ -34,6 +35,8 @@ module fem_diffusion_nonlinear
             !! Optional boundary integration degree.
         integer, allocatable :: volume_degree
             !! Optional volume integration degree.
+        type(csr_pattern), private :: pattern
+            !! Tangent structure reused between Newton iterations.
     contains
         procedure :: residual => diffusion_residual
         procedure :: tangent => diffusion_tangent
@@ -90,7 +93,8 @@ contains
         if (len(error) /= 0) return
         call assemble_nonlinear_diffusion(this%model,this%conductivity, &
             this%source,x,this%field_name,this%time,tangent,residual,error, &
-            this%neumann,this%robin,this%boundary_degree,this%volume_degree)
+            this%neumann,this%robin,this%boundary_degree,this%volume_degree, &
+            pattern=this%pattern)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine validate_data(this, error)

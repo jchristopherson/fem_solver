@@ -12,7 +12,7 @@ module fem_elasticity_3d
     use fem_elements, only : reference_element, create_element
     use fem_mapping, only : map_gradients_3d
     use fem_quadrature, only : quadrature_rule, create_quadrature
-    use fem_assembly, only : nodal_dof_map, csr_assembler
+    use fem_assembly, only : nodal_dof_map, csr_assembler, csr_pattern
     use fem_boundary_conditions, only : neumann_condition
     use fem_elasticity_materials, only : isotropic_elastic_material, &
         anisotropic_elastic_material, elasticity_temperature_data, &
@@ -33,7 +33,7 @@ contains
     subroutine finite_isotropic_3d(model, materials, displacement, body_force, &
         field_name, time, tangent, residual, error, traction, volume_degree, &
         boundary_degree, temperature_nodes, temperature_function, retry, &
-        residual_only)
+        residual_only, pattern)
         !! Assemble a total-Lagrangian isotropic solid residual and tangent.
         type(mesh), intent(in) :: model
             !! Reference solid mesh.
@@ -68,16 +68,18 @@ contains
             !! True for an orientation-reversing displacement trial.
         logical, optional, intent(in) :: residual_only
             !! Skip global tangent assembly when true.
+        type(csr_pattern), optional, intent(inout) :: pattern
+            !! Sparsity structure to reuse between assemblies of one mesh.
         call assemble_solid(model,materials,body_force,field_name,time, &
             tangent,residual,error,traction,volume_degree,boundary_degree, &
             temperature_nodes,temperature_function,displacement,retry, &
-            residual_only)
+            residual_only,pattern)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine finite_anisotropic_3d(model, materials, displacement, &
         body_force, field_name, time, tangent, residual, error, traction, &
         volume_degree, boundary_degree, temperature_nodes, &
-        temperature_function, retry, residual_only)
+        temperature_function, retry, residual_only, pattern)
         !! Assemble a total-Lagrangian anisotropic solid residual and tangent.
         type(mesh), intent(in) :: model
             !! Reference solid mesh.
@@ -113,10 +115,12 @@ contains
             !! True for an orientation-reversing displacement trial.
         logical, optional, intent(in) :: residual_only
             !! Skip global tangent assembly when true.
+        type(csr_pattern), optional, intent(inout) :: pattern
+            !! Sparsity structure to reuse between assemblies of one mesh.
         call assemble_solid(model,materials,body_force,field_name,time, &
             tangent,residual,error,traction,volume_degree,boundary_degree, &
             temperature_nodes,temperature_function,displacement,retry, &
-            residual_only)
+            residual_only,pattern)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine assemble_isotropic_3d(model, materials, body_force, field_name, &
@@ -196,7 +200,7 @@ contains
     subroutine assemble_solid(model, materials, body_force, field_name, time, &
         matrix, rhs, error, traction, volume_degree, boundary_degree, &
         temperature_nodes, temperature_function, finite_state, retry, &
-        residual_only)
+        residual_only, pattern)
         !! Assemble solid stiffness, body force, thermal load and traction.
         type(mesh), intent(in) :: model
             !! Supported solid mesh.
@@ -231,6 +235,8 @@ contains
             !! True if the trial deformation reverses orientation.
         logical, optional, intent(in) :: residual_only
             !! Skip global tangent assembly for a finite-strain trial.
+        type(csr_pattern), optional, intent(inout) :: pattern
+            !! Sparsity structure to reuse between assemblies of one mesh.
         integer, parameter :: tetra_faces(6,4) = reshape([ &
             1,2,3,5,6,7, 1,2,4,5,9,8, &
             1,3,4,7,10,8, 2,3,4,6,10,9],[6,4])
@@ -423,7 +429,13 @@ contains
             allocate(assembled_rhs(map%size()))
             assembled_rhs = 0d0
         else
-            call assembler%initialize(map%size(),error)
+            if (present(pattern)) then
+                call map%update_pattern(model,3,pattern,error)
+                if (len(error) /= 0) return
+                call assembler%initialize_with_pattern(pattern,error)
+            else
+                call assembler%initialize(map%size(),error)
+            end if
             if (len(error) /= 0) return
         end if
         current_kind = 0

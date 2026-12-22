@@ -42,6 +42,18 @@ target_link_libraries(beam_dynamics PRIVATE ${PROJECT_NAME})
 add_executable(shell_dynamics shell_dynamics.f90)
 target_link_libraries(shell_dynamics PRIVATE ${PROJECT_NAME})
 
+# The bellows factors its saddle-point tangents with oneMKL PARDISO, so it
+# requires the oneMKL libraries that also serve as BLAS and LAPACK.
+find_package(BLAS QUIET)
+if(BLAS_LIBRARIES MATCHES "mkl")
+    add_executable(bellows hyperelasticity/bellows.f90)
+    target_link_libraries(bellows PRIVATE ${PROJECT_NAME} ${BLAS_LIBRARIES})
+    set_target_properties(bellows PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
+    )
+else()
+    message(STATUS "oneMKL was not found. Skipping the bellows example.")
+endif()
 # Keep executables with their runtime DLLs, away from older build-tree copies.
 set_target_properties(steady_diffusion piecewise_diffusion
     neumann_tensor_diffusion tetrahedral_diffusion
@@ -153,7 +165,10 @@ if (${BUILD_SHARED_LIBS} AND WIN32)
         finite_strain_elasticity
         mixed_hyperelastic transient_diffusion transient_elasticity
         modal_elasticity joule_heating steady_thermal electrostatics
-        beam_cantilever beam_dynamics shell_dynamics)
+        beam_cantilever beam_dynamics shell_dynamics bellows)
+        if(NOT TARGET ${example_target})
+            continue()
+        endif()
         add_custom_command(
             TARGET ${example_target}
             POST_BUILD

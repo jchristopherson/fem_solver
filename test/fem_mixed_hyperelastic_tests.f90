@@ -3,6 +3,7 @@
 program fem_mixed_hyperelastic_tests
     !! Verify mixed material and element derivatives and quasistatic solves.
     use iso_fortran_env, only : real64, int64
+    use omp_lib, only : omp_get_max_threads, omp_set_num_threads
     use linalg_sparse, only : csr_matrix, csr_to_dense
     use fem_kernel, only : mesh, reference_element, create_element, &
         cell_triangle6, cell_quadrilateral9, cell_tetrahedron10, &
@@ -79,10 +80,82 @@ program fem_mixed_hyperelastic_tests
     call test_solve(2,plane_stress,.true.)
     call test_solve(3,plane_strain,.true.)
     call test_invalid()
+    call test_threads()
     call test_stability(cell_triangle6)
     call test_stability(cell_quadrilateral9)
     call test_stability(cell_tetrahedron10)
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_threads()
+        !! Check that results and reported failures do not depend on the number
+        !! of threads, and that the tangent follows a changed mesh.
+        type(mixed_hyperelastic_problem) :: problem
+        type(csr_matrix) :: serial, parallel, changed
+        real(real64), allocatable :: x(:), serial_residual(:)
+        real(real64), allocatable :: parallel_residual(:), residual(:)
+        integer, allocatable :: pressure_dofs(:)
+        integer :: n, i, threads, status
+        character(:), allocatable :: error, serial_error
+        logical :: retry
+
+        threads = omp_get_max_threads()
+        call make_patch(cell_tetrahedron10,4,problem%model)
+        problem%dimension = 3
+        allocate(problem%materials(1))
+        problem%materials(1)%c10 = 2d0
+        problem%materials(1)%c01 = 0.5d0
+        problem%materials(1)%bulk_modulus = 100d0
+        call mixed_hyperelastic_dofs(problem%model,3,pressure_dofs,n,error)
+        call require(error == '', 'threaded DOFs: '//error)
+        allocate(x(n),residual(n))
+        do i = 1, n
+            x(i) = 2d-3*sin(real(i,real64))
+        end do
+        call omp_set_num_threads(1)
+        call assemble_mixed_hyperelastic(problem,x,serial,serial_residual, &
+            error,retry)
+        call require(error == '', 'serial mixed assembly: '//error)
+        call omp_set_num_threads(4)
+        call assemble_mixed_hyperelastic(problem,x,parallel, &
+            parallel_residual,error,retry)
+        call require(error == '', 'parallel mixed assembly: '//error)
+        call require(all(serial%row_indices == parallel%row_indices) .and. &
+            all(serial%column_indices == parallel%column_indices), &
+            'thread-independent pattern')
+        call require(all(serial%values == parallel%values), &
+            'thread-independent tangent')
+        call require(all(serial_residual == parallel_residual), &
+            'thread-independent residual')
+
+        ! Reuse the cached structure, then change the mesh beneath it.
+        do i = 1, 2
+            call problem%tangent(x,changed,error)
+            call require(error == '', 'cached mixed tangent: '//error)
+            call require(all(changed%values == serial%values), &
+                'cached tangent matches')
+        end do
+        n = size(problem%model%cell_ids)
+        problem%model%connectivity = &
+            [problem%model%connectivity(10*(n-1)+1:), &
+            problem%model%connectivity(:10*(n-1))]
+        call problem%tangent(x,changed,error)
+        call require(error == '', 'reordered mixed tangent: '//error)
+        call require(maxval(abs(csr_to_dense(changed)-csr_to_dense(serial))) &
+            < 1d-10, 'tangent is independent of cell order')
+
+        ! Many cells fail here; the first one in the mesh must be reported.
+        x(:3*size(problem%model%node_ids)) = -2d0*reshape( &
+            problem%model%coordinates,[3*size(problem%model%node_ids)])
+        call omp_set_num_threads(1)
+        call problem%residual(x,residual,status,serial_error)
+        call require(len(serial_error) > 0, 'serial inverted cells')
+        call omp_set_num_threads(4)
+        call problem%residual(x,residual,status,error)
+        call require(error == serial_error, 'thread-independent failure')
+        call problem%tangent(x,changed,error)
+        call require(error == serial_error, 'thread-independent tangent failure')
+        call omp_set_num_threads(threads)
+    end subroutine
 ! ------------------------------------------------------------------------------
     subroutine require(condition, message)
         !! Stop the test with a diagnostic when condition is false.

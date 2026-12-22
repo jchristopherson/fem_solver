@@ -310,6 +310,52 @@ call assembler%finalize(matrix, rhs, error)
 if (len(error) /= 0) error stop error
 ```
 
+### Reusing the sparsity pattern and threaded assembly
+
+A Newton iteration changes matrix values but not the positions of the
+nonzeros. `csr_pattern` holds those positions, so that later assemblies need
+not store and sort triplets. `update_pattern` constructs it from the cells of
+one topological dimension and returns at once if they have not changed:
+
+```fortran
+type(csr_pattern) :: pattern    ! Keep this between iterations.
+
+call map%update_pattern(model, 3, pattern, error)
+if (len(error) /= 0) error stop error
+call assembler%initialize_with_pattern(pattern, error)
+if (len(error) /= 0) error stop error
+! Add cells and finalize as above.
+```
+
+Every pattern entry is retained, including zeros, so the matrix structure is
+constant and a direct solver can keep its symbolic analysis. Adding a nonzero
+entry outside the pattern is an error. For other DOF layouts, call
+`pattern%update(ndof, offsets, dofs, error)` with the global DOFs of each cell.
+`pattern%revision()` changes whenever the structure is rebuilt.
+
+The pattern also colors the cells so that no two cells of a color share a DOF.
+Threads can then add the cells of one color without locks, and the values do
+not depend on the number of threads:
+
+```fortran
+matrix = pattern%create_matrix()
+do color = 1, pattern%color_count()
+    call pattern%color_range(color, first, last)
+    !$omp parallel do private(cell, dofs, local_matrix, valid)
+    do k = first, last
+        cell = pattern%colored_cell(k)
+        ! Compute dofs and local_matrix for this cell with thread-safe code.
+        call pattern%scatter(dofs, local_matrix, matrix%values, valid)
+    end do
+    !$omp end parallel do
+end do
+```
+
+Here `cell` counts only the cells supplied to the pattern, so it differs from
+the mesh index when the mesh also contains boundary cells. `valid` is false if
+an entry is outside the pattern. `scatter` does not check for overflow; check
+that the finished values are finite.
+
 The nodal map does not model variable DOF counts, constraints, or named
 fields. Callers with other layouts may supply their own global indices
 directly to an `assembly_target`. Assembly does not compute local

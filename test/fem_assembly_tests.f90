@@ -6,7 +6,7 @@ program fem_assembly_tests
     use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
     use linalg_sparse, only : csr_matrix, csr_to_dense
     use fem_kernel, only : mesh, cell_triangle, cell_line, cell_tetrahedron, &
-        nodal_dof_map, assembly_target, csr_assembler
+        nodal_dof_map, assembly_target, csr_assembler, csr_pattern
     implicit none
     type(mesh) :: model, tetra
     type(nodal_dof_map) :: map, scalar_map, invalid_map
@@ -218,7 +218,98 @@ program fem_assembly_tests
     call require(error == '', 'finalize empty system')
     call require(size(matrix%row_indices) == 1 .and. &
         matrix%row_indices(1) == 1 .and. size(rhs) == 0, 'empty CSR system')
+    call test_pattern()
 contains
+! ------------------------------------------------------------------------------
+    subroutine test_pattern()
+        !! Compare fixed-pattern and triplet assembly, pattern reuse, cell
+        !! coloring, and rejection of entries outside the pattern.
+        type(nodal_dof_map) :: dof_map
+        type(mesh) :: changed
+        type(csr_pattern) :: pattern
+        type(csr_assembler) :: fixed, triplets
+        type(csr_matrix) :: fixed_matrix, triplet_matrix, scattered
+        real(real64), allocatable, dimension(:) :: fixed_rhs, triplet_rhs
+        real(real64), allocatable, dimension(:,:) :: before, after
+        real(real64) :: local(6,6)
+        integer, allocatable, dimension(:) :: cell_dofs
+        integer :: cell, color, first, last, k, visits(2), touched(8)
+        logical :: valid
+
+        call fixed%initialize_with_pattern(pattern, error)
+        call require(len(error) > 0, 'reject unconstructed pattern')
+        call dof_map%initialize(model, 2, error)
+        call require(error == '', 'initialize pattern map: ' // error)
+        call dof_map%update_pattern(model, 2, pattern, error)
+        call require(error == '', 'construct pattern: ' // error)
+        call dof_map%update_pattern(model, 2, pattern, error)
+        call require(error == '' .and. pattern%revision() == 1, &
+            'reuse unchanged pattern')
+
+        call fixed%initialize_with_pattern(pattern, error)
+        call require(error == '', 'initialize fixed assembler: ' // error)
+        call triplets%initialize(dof_map%size(), error)
+        call require(error == '', 'initialize triplet assembler: ' // error)
+        scattered = pattern%create_matrix()
+        do cell = 1, 2
+            call dof_map%cell_dofs(cell, cell_dofs, error)
+            call require(error == '', 'pattern cell DOFs: ' // error)
+            local = reshape([(real(k+100*cell,real64), k = 1, 36)], [6,6])
+            local(1,2) = 0d0
+            call fixed%add(cell_dofs, error, local, local(:,1))
+            call require(error == '', 'add to fixed pattern: ' // error)
+            call triplets%add(cell_dofs, error, local, local(:,1))
+            call require(error == '', 'add triplets: ' // error)
+            call pattern%scatter(cell_dofs, local, scattered%values, valid)
+            call require(valid, 'scatter into pattern')
+        end do
+        call fixed%add([1,7], error, reshape([1d0,1d0,1d0,1d0], [2,2]))
+        call require(len(error) > 0, 'reject entry outside pattern')
+        call fixed%finalize(fixed_matrix, fixed_rhs, error)
+        call require(error == '', 'finalize fixed pattern: ' // error)
+        call triplets%finalize(triplet_matrix, triplet_rhs, error)
+        call require(error == '', 'finalize triplets: ' // error)
+        before = csr_to_dense(fixed_matrix)
+        after = csr_to_dense(triplet_matrix)
+        call require(all(before == after) .and. all(fixed_rhs == triplet_rhs), &
+            'fixed pattern matches triplet assembly')
+        call require(all(scattered%values == fixed_matrix%values), &
+            'scatter matches fixed assembly')
+        do k = 1, size(fixed_matrix%row_indices)-1
+            first = fixed_matrix%row_indices(k)
+            last = fixed_matrix%row_indices(k+1)-1
+            call require(all(fixed_matrix%column_indices(first+1:last) > &
+                fixed_matrix%column_indices(first:last-1)), 'sorted columns')
+        end do
+
+        visits = 0
+        do color = 1, pattern%color_count()
+            touched = 0
+            call pattern%color_range(color, first, last)
+            do k = first, last
+                cell = pattern%colored_cell(k)
+                visits(cell) = visits(cell)+1
+                call dof_map%cell_dofs(cell, cell_dofs, error)
+                touched(cell_dofs) = touched(cell_dofs)+1
+            end do
+            call require(all(touched <= 1), 'cells of one color are disjoint')
+        end do
+        call require(all(visits == 1), 'every cell has one color')
+
+        ! Changed connectivity must invalidate the cached structure.
+        changed = model
+        changed%connectivity(1:6) = [1,2,4, 1,4,3]
+        call dof_map%initialize(changed, 2, error)
+        call require(error == '', 'initialize changed map: ' // error)
+        call dof_map%update_pattern(changed, 2, pattern, error)
+        call require(error == '' .and. pattern%revision() == 2, &
+            'rebuild changed pattern')
+        call fixed%initialize_with_pattern(pattern, error)
+        call require(error == '', 'reinitialize fixed assembler: ' // error)
+        call fixed%add([1,7], error, reshape([1d0,1d0,1d0,1d0], [2,2]))
+        call require(error == '', 'accept entry in changed pattern: ' // error)
+    end subroutine
+! ------------------------------------------------------------------------------
     subroutine require(condition, message)
         !! Stop the test with a diagnostic when the assertion fails.
         logical, intent(in) :: condition

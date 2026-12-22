@@ -12,7 +12,7 @@ module fem_diffusion
     use fem_elements, only : reference_element, create_element
     use fem_mapping, only : map_gradients_2d, map_gradients_3d
     use fem_quadrature, only : quadrature_rule, create_quadrature
-    use fem_assembly, only : nodal_dof_map, csr_assembler
+    use fem_assembly, only : nodal_dof_map, csr_assembler, csr_pattern
     use fem_boundary_conditions, only : boundary_condition, &
         neumann_condition, robin_condition
     implicit none
@@ -535,7 +535,7 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine assemble_nonlinear_diffusion(model, conductivity, source, &
         state, field_name, time, tangent, residual, error, neumann, robin, &
-        boundary_degree, volume_degree, retry)
+        boundary_degree, volume_degree, retry, pattern)
         !! Assemble the full residual and consistent tangent for -div(k(u)
         !! grad u) = source. Essential constraints are not applied. The mesh,
         !! boundary, quadrature and failure contracts match field assembly.
@@ -567,12 +567,14 @@ contains
             !! Volume quadrature degree; see assemble_diffusion_with_fields.
         logical, optional, intent(out) :: retry
             !! True for a finite nonpositive trial conductivity.
+        type(csr_pattern), optional, intent(inout) :: pattern
+            !! Sparsity structure to reuse between assemblies of one mesh.
         type(constant_diffusion_data) :: unused_scalar
 
         call assemble_diffusion_core(model,unused_scalar,source,field_name, &
             time,tangent,residual,error,neumann,robin,boundary_degree, &
             volume_degree,.false.,nonlinear=conductivity,state=state, &
-            retry=retry)
+            retry=retry,pattern=pattern)
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine report_diffusion(model, source, state, field_name, time, &
@@ -752,7 +754,8 @@ contains
     subroutine assemble_diffusion_core(model, conductivity, source, &
         field_name, time, matrix, rhs, error, neumann, robin, &
         boundary_degree, volume_degree, constant_input, tensor, tensor_3d, &
-        nonlinear, state, capacity, residual_only, retry, postprocess)
+        nonlinear, state, capacity, residual_only, retry, postprocess, &
+        pattern)
         !! Assemble shared volume and natural-boundary contributions.
         type(mesh), intent(in) :: model
             !! Valid planar or spatial mesh and lower-dimensional cells.
@@ -796,6 +799,8 @@ contains
             !! True when a finite trial conductivity is nonpositive.
         type(diffusion_report), optional, intent(out) :: postprocess
             !! Optional quadrature fluxes and integrated natural data.
+        type(csr_pattern), optional, intent(inout) :: pattern
+            !! Sparsity structure to reuse between assemblies of one mesh.
         type(nodal_dof_map) :: map
         type(csr_assembler) :: assembler
         class(reference_element), allocatable :: element, line
@@ -1128,7 +1133,13 @@ contains
             allocate(assembled_rhs(map%size()))
             assembled_rhs = 0d0
         else
-            call assembler%initialize(map%size(), error)
+            if (present(pattern)) then
+                call map%update_pattern(model,merge(3,2,spatial),pattern,error)
+                if (len(error) /= 0) return
+                call assembler%initialize_with_pattern(pattern,error)
+            else
+                call assembler%initialize(map%size(), error)
+            end if
             if (len(error) /= 0) return
         end if
         current_kind = 0
