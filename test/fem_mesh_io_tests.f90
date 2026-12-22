@@ -391,10 +391,10 @@ contains
                 read(u,*,iostat=status) actual
                 call require(status == 0, 'read vector array entry')
                 if (expected(i) == 0d0) then
-                    call require(actual == 0d0, 'vector array value')
+                    call require(actual == 0d0, 'vector array value: '//name)
                 else
                     call require(abs(actual/expected(i)-1d0) <= 1d-12, &
-                        'vector array value')
+                        'vector array value: '//name)
                 end if
             end do
             read(u,'(a)',iostat=status) text

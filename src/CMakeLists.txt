@@ -22,6 +22,7 @@ target_link_libraries(
     linalg::linalg
     autodiff::autodiff
     diffeq::diffeq
+    BLAS::BLAS
     OpenMP::OpenMP_Fortran
 )
 if (CMAKE_Fortran_COMPILER_ID MATCHES "GNU|Clang|AppleClang")

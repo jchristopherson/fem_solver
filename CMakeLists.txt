@@ -21,6 +21,7 @@ if(NOT linalg_FOUND)
     add_library(linalg::linalg ALIAS linalg)
   endif()
 endif()
+find_package(BLAS REQUIRED)
 
 find_package(autodiff 1.1 CONFIG QUIET)
 if(NOT autodiff_FOUND)

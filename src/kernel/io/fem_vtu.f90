@@ -15,6 +15,18 @@ module fem_vtu
     private
     public :: vtu_writer, vtu_scalar_metadata, write_pvd_collection
 
+    interface
+        real(real64) function dnrm2(n, x, incx)
+            import real64
+            integer, intent(in) :: n
+                !! Number of vector elements.
+            real(real64), intent(in) :: x(*)
+                !! Vector elements.
+            integer, intent(in) :: incx
+                !! Element spacing.
+        end function
+    end interface
+
     type :: vtu_scalar_metadata
         !! Named scalar metadata associated with an entire VTU dataset.
         character(:), allocatable :: name
@@ -415,14 +427,18 @@ contains
     end subroutine
 ! ------------------------------------------------------------------------------
     function vector_magnitude(values) result(magnitude)
-        !! Compute the Euclidean norm without overflowing intermediate squares.
+        !! Compute the Euclidean norm, falling back to BLAS for robust scaling.
         real(real64), intent(in) :: values(:)
             !! Finite vector components.
-        real(real64) :: magnitude, scale
+        real(real64) :: magnitude
+        integer :: incx
 
-        scale = maxval(abs(values))
-        magnitude = 0d0
-        if (scale > 0d0) magnitude = scale * sqrt(sum((values / scale)**2))
+        magnitude = norm2(values)
+        if (.not. ieee_is_finite(magnitude) .or. &
+            (magnitude == 0d0 .and. any(values /= 0d0))) then
+            incx = 1
+            magnitude = dnrm2(size(values),values,incx)
+        end if
     end function
 ! ------------------------------------------------------------------------------
     function vector_name(base, component) result(name)
