@@ -7,7 +7,8 @@ program benchmark_transient_beam
     use diffeq, only : bdf
     use fem_kernel, only : mesh, constraint_manager, csr_gmres_solver, &
         newton_solver, generalized_alpha_options, generalized_alpha_info, &
-        integrate_generalized_alpha, integrate_bdf_dynamics
+        integrate_generalized_alpha, integrate_bdf_dynamics, &
+        use_structural_bdf_solver
     use fem_physics, only : beam_section, beam_timoshenko, &
         assemble_beam_3d, assemble_beam_mass_3d, beam_dynamic_problem
     use benchmark_common
@@ -89,6 +90,7 @@ program benchmark_transient_beam
 
     call integrator%set_relative_tolerance(1d-7)
     call integrator%set_absolute_tolerance(1d-9)
+    call use_structural_bdf_solver(integrator)
     t = timestamp()
     call integrate_bdf_dynamics(problem,mass,constraints,integrator, &
         [0d0,0.05d0,final_time],u,v,times,us,vs,error)

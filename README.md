@@ -123,6 +123,15 @@ limit as well to avoid oversubscription. For concurrent independent solves,
 use separate mutable solver and assembly objects, ensure callbacks are
 thread-safe, and avoid creating competing thread pools.
 
+## Intel Fortran and large models
+
+Intel Fortran places automatic and temporary arrays on the stack, where those
+of a large model overflow it, usually as a crash without a useful message. The
+build therefore compiles this library, and the dependencies it fetches, with
+`-heap-arrays`, and passes that option on to Fortran targets linking to
+`fem_solver`. Dependencies found already installed, and programs built without
+CMake, need the same option (`/heap-arrays` on Windows) added by hand.
+
 ## Build, test, and examples
 
 Configure with tests and examples enabled, then build and run the test suite:

@@ -30,6 +30,10 @@ module fem_beam_dynamic
             !! Constant full nodal load, including thermal loads.
         class(beam_dynamic_load), allocatable :: varying_load
             !! Optional additional time-dependent full nodal load.
+        integer, allocatable, private :: valid_rows(:)
+            !! Row pointers of the last stiffness that passed validation.
+        integer, allocatable, private :: valid_columns(:)
+            !! Column indices of the last stiffness that passed validation.
     contains
         procedure :: residual => beam_dynamic_residual
         procedure :: tangent => beam_dynamic_tangent
@@ -131,7 +135,7 @@ contains
 ! ------------------------------------------------------------------------------
     subroutine validate_problem(this, time, x, error)
         !! Check matrix, load, and trial state dimensions and finiteness.
-        class(beam_dynamic_problem), intent(in) :: this
+        class(beam_dynamic_problem), intent(inout) :: this
             !! Structural stiffness and load data.
         real(real64), intent(in) :: time
             !! Force evaluation time.
@@ -141,9 +145,16 @@ contains
             !! Empty on success, otherwise a diagnostic.
 
         error = ''
-        if (validate_csr_storage(this%stiffness) /= 0) then
-            error = 'Invalid structural dynamic stiffness matrix'
-            return
+        ! Integrators evaluate the force thousands of times. Comparing with a
+        ! pattern already known to be valid is much cheaper than a full check.
+        ! A nonfinite stiffness value then shows up as a nonfinite force.
+        if (.not. has_valid_pattern(this)) then
+            if (validate_csr_storage(this%stiffness) /= 0) then
+                error = 'Invalid structural dynamic stiffness matrix'
+                return
+            end if
+            this%valid_rows = this%stiffness%row_indices
+            this%valid_columns = this%stiffness%column_indices
         end if
         if (.not. allocated(this%load)) then
             error = 'Structural dynamic constant load must be allocated'
@@ -160,4 +171,24 @@ contains
             .not. all(ieee_is_finite(this%load))) &
             error = 'Structural dynamic time, state, and load must be finite'
     end subroutine
+! ------------------------------------------------------------------------------
+    logical function has_valid_pattern(this) result(valid)
+        !! Check for the sparsity pattern that last passed full validation.
+        class(beam_dynamic_problem), intent(in) :: this
+            !! Structural stiffness and any earlier validated pattern.
+
+        valid = .false.
+        if (.not. allocated(this%valid_rows)) return
+        associate(matrix => this%stiffness)
+            if (.not. allocated(matrix%row_indices) .or. &
+                .not. allocated(matrix%column_indices) .or. &
+                .not. allocated(matrix%values)) return
+            if (size(matrix%row_indices) /= size(this%valid_rows) .or. &
+                size(matrix%column_indices) /= size(this%valid_columns) .or. &
+                size(matrix%values) /= size(this%valid_columns)) return
+            valid = all(matrix%row_indices == this%valid_rows)
+            if (valid) &
+                valid = all(matrix%column_indices == this%valid_columns)
+        end associate
+    end function
 end module

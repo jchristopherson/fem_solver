@@ -115,7 +115,8 @@ program fem_finite_strain_tests
         nonlinear_error, constant_boundary_value, nonlinear_ok, &
         generalized_alpha_step, adaptive_generalized_alpha_step, &
         generalized_alpha_options, generalized_alpha_info, &
-        integrate_generalized_alpha, integrate_bdf_dynamics, integrate_bdf_ggl
+        integrate_generalized_alpha, integrate_bdf_dynamics, &
+        integrate_bdf_ggl, use_structural_bdf_solver
     use fem_physics, only : isotropic_elastic_material, &
         anisotropic_elastic_material, plane_stress, plane_strain, &
         assemble_finite_strain_2d, assemble_finite_strain_3d, &
@@ -227,7 +228,7 @@ contains
         type(nonlinear_solver_info) :: info
         type(generalized_alpha_options) :: options
         type(generalized_alpha_info) :: integration_info
-        type(bdf) :: bdf_solver
+        type(bdf) :: bdf_solver, condensed_solver
         type(fixed_component) :: ggl_constraints
         type(csr_matrix) :: mass
         real(real64), allocatable :: points(:,:), u(:), v(:), a(:), force(:)
@@ -263,6 +264,9 @@ contains
         solver%absolute_tolerance = 1d-12
         call bdf_solver%set_absolute_tolerance(1d-10)
         call bdf_solver%set_relative_tolerance(1d-9)
+        call condensed_solver%set_absolute_tolerance(1d-10)
+        call condensed_solver%set_relative_tolerance(1d-9)
+        call use_structural_bdf_solver(condensed_solver)
         do mode = 1, 2
             problem%finite_strain = mode == 2
             u = 0d0
@@ -344,6 +348,11 @@ contains
                 [0d0,0.001d0,0.002d0],u,v,times,us,vs,error)
             call require(error == '', 'reduced BDF comparison: '//error)
             expected = us
+            call integrate_bdf_dynamics(problem,mass,constraints, &
+                condensed_solver,[0d0,0.001d0,0.002d0],u,v,times,us,vs,error)
+            call require(error == '', 'condensed BDF trajectory: '//error)
+            call require(maxval(abs(us-expected)) < 1d-9, &
+                'condensed BDF solver agrees with the default solver')
             call integrate_bdf_ggl(problem,ggl_constraints,1,mass,bdf_solver, &
                 [0d0,0.001d0,0.002d0],u,v,1d-12, &
                 times,us,vs,lambda,mu,error)

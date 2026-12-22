@@ -117,6 +117,9 @@ validation and reuses a single vector, so it is not a complete solver
 measurement. All solves used 211 operator products; the potential error
 was below `8.5e-9` and the true residual norm below `1.8e-10`.
 
+The BDF times in this and the next two sections used DIFFEQ's built-in linear
+solver. The benchmark now uses the [condensed solver](#condensed-bdf-solver).
+
 The transient beam has 16,667 elements, 100,002 free structural equations,
 and 200,004 first-order BDF state equations. Each full stiffness and mass
 matrix has 500,020 stored entries. The initial condition excites the
@@ -249,5 +252,31 @@ The experimental copy still spent 2.972 s in BDF PGMRES setup and 2.859 s
 in factorization. Avoiding repeated setup where factors and scheduling
 remain valid may be worth investigating after validating a narrow-level fix
 across other matrices and thread counts.
+
+## Condensed BDF solver
+
+These times compare DIFFEQ's default linear solver with
+`use_structural_bdf_solver` in `integrate_bdf_dynamics`. They were measured on
+the same machine with four OpenMP threads, linalg 4.1.0 and diffeq 3.6.0, in
+static release builds. "PARDISO" is Intel `ifx` with
+`LINALG_ENABLE_MKL_PARDISO`; "portable" is GNU Fortran 15.2.0 with LINALG's own
+factorization. Each time is one run, in seconds. In each case the two solvers
+used the same tolerances and their results agreed.
+
+| Model | BDF states | Default, PARDISO build | Condensed, PARDISO | Default, portable build | Condensed, portable |
+|---|---:|---:|---:|---:|---:|
+| Beam, 1,000 elements | 12,000 | 103.7 | 0.46 | 199.2 | 0.19 |
+| Beam, 16,667 elements | 200,004 | - | 6.6 | - | 3.9 |
+| Solid, 4 x 4 x 4 H20 | 2,160 | 2.5 | 1.4 | 1.6 | 1.5 |
+| Solid, 6 x 6 x 6 H20 | 6,552 | 9.6 | 4.9 | 9.4 | 17.1 |
+| Solid, 8 x 8 x 8 H20 | 14,688 | 33.3 | 15.5 | - | - |
+
+The beams are `benchmark_transient_beam`. A dash means not measured. The
+solids are a clamped unit cube of a soft material (`E = 100`, density 1),
+which is favorable to the default solver; they are not part of the benchmark
+programs. The shorter beam elements of a finer mesh, or a stiffer material,
+make the default solver's iteration counts grow, while the cost of a direct
+solve does not depend on them. On solids, fill-in makes the portable
+factorization the limiting cost.
 
 See [README.md](README.md) for reproduction and timing boundaries.

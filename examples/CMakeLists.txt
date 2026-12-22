@@ -50,11 +50,6 @@ if(LINALG_ENABLE_MKL_PARDISO)
     set_target_properties(bellows PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
     )
-    # Intel Fortran places temporary arrays on the stack, and vectors of this
-    # model exceed the 1 MB that Windows provides by default.
-    if(WIN32)
-        target_link_options(bellows PRIVATE "LINKER:/STACK:268435456")
-    endif()
 else()
     message(STATUS
         "LINALG_ENABLE_MKL_PARDISO is off. Skipping the bellows example.")

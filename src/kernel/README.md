@@ -578,6 +578,39 @@ times. Output arrays are unallocated on failure. Force callback statuses
 and tangent errors propagate through DIFFEQ. This reduced path does not
 implement general nonlinear holonomic constraints.
 
+By default, DIFFEQ solves the linear systems of a large model with ILUT-
+preconditioned GMRES. Beam models, and stiff models in general, can need so
+many iterations that a direct solver is far faster. One is available for
+this formulation:
+
+```fortran
+type(bdf) :: integrator
+
+call use_structural_bdf_solver(integrator)
+call integrate_bdf_dynamics(problem,mass,constraints,integrator,times, &
+    displacement,velocity,output_times,us,vs,error)
+```
+
+It uses `v = du/dt` to eliminate velocity exactly, leaving one system with
+half the unknowns, `K + c0*(c0*M + C)`, where `c0` is the leading BDF
+coefficient. That matrix is factored by sparse Cholesky, or by LU when it is
+not symmetric positive definite. The symbolic analysis is reused while the
+sparsity pattern stays the same, and every solution is checked against the
+full system. It is meant only for `integrate_bdf_dynamics`; other equations
+make the integration fail with an error.
+
+The factorization is oneMKL PARDISO when LINALG is built with
+`LINALG_ENABLE_MKL_PARDISO`, and LINALG's portable one otherwise. The choice
+matters for solid meshes, whose factors fill in much more than those of
+beams:
+
+- Beams: use this solver with either factorization.
+- Solids with PARDISO: use this solver.
+- Solids with the portable factorization: use it for stiff problems. The
+  default can be faster otherwise, from a few thousand states upward.
+
+See the [measured times](../../benchmarks/BASELINE.md#condensed-bdf-solver).
+
 `integrate_bdf_ggl` instead uses DIFFEQ's stabilized index-1 GGL formulation
 for autonomous holonomic constraints `g(u)=0`. Extend
 `holonomic_constraints` to provide the constraint residual, its Jacobian

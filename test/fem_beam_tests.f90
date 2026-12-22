@@ -169,6 +169,14 @@ contains
         call require(error == '', 'integrate beam BDF: '//error)
         call require(abs(us(7,size(times))-expected) < 1d-7, &
             'BDF beam axial oscillator trajectory')
+        i = problem%stiffness%column_indices(1)
+        problem%stiffness%column_indices(1) = 13
+        call problem%residual(0d0,displacement,force,status,error)
+        call require(index(error,'stiffness') > 0, &
+            'reject a pattern corrupted after earlier evaluations')
+        problem%stiffness%column_indices(1) = i
+        call problem%residual(0d0,displacement,force,status,error)
+        call require(error == '', 'accept the restored pattern: '//error)
         call assemble_beam_mass_3d(model,[section],formulation,[0d0],mass,error)
         call require(index(error,'density') > 0, 'reject invalid beam density')
     end subroutine

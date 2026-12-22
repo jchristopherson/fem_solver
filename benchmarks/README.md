@@ -60,7 +60,8 @@ The transient beam runs both methods on the same stiffness and consistent mass
 matrices. Its initial condition is the discrete fundamental axial mode; each
 integrator's final displacement and velocity are checked against that mode's
 semidiscrete analytical response. BDF evolves both displacement and velocity
-and therefore has twice as many state equations. Generalized-alpha uses ten
+and therefore has twice as many state equations; its linear systems are solved
+by the kernel's condensed direct solver (`use_structural_bdf_solver`). Generalized-alpha uses ten
 fixed steps of 0.01; BDF uses adaptive stepping with relative tolerance `1e-7`
 and absolute tolerance `1e-9`, so their times are not an equal-accuracy or
 equal-work comparison. Both integrate from 0 to 0.1. The reported error is
@@ -83,6 +84,6 @@ phases except for the separately reported mixed node-map time.
 For comparisons, use the same release compiler and solver settings, record
 hardware, library versions, thread affinity, mesh sizes, and environment,
 and compare repeated runs at one and multiple thread counts. Element assembly
-in this library is currently serial; solver-library threading may still
-affect solve times. Performance results are machine- and workload-dependent.
+in these benchmarks is serial; solver-library threading may still affect solve
+times. Performance results are machine- and workload-dependent.
 See the [local baseline](BASELINE.md) for a measured example.

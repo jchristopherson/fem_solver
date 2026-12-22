@@ -30,6 +30,8 @@ if (CMAKE_Fortran_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
 elseif (CMAKE_Fortran_COMPILER_ID MATCHES "Intel|IntelLLVM")
     target_compile_options(${PROJECT_NAME} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:-qopenmp>)
     target_link_options(${PROJECT_NAME} PUBLIC $<$<LINK_LANGUAGE:Fortran>:-qopenmp>)
+    # Callbacks written by users also run on the default stack.
+    target_compile_options(${PROJECT_NAME} INTERFACE $<$<COMPILE_LANG_AND_ID:Fortran,Intel,IntelLLVM>:-heap-arrays>)
 elseif (MSVC)
     target_compile_options(${PROJECT_NAME} PUBLIC $<$<COMPILE_LANGUAGE:Fortran>:/openmp>)
     target_link_options(${PROJECT_NAME} PUBLIC $<$<LINK_LANGUAGE:Fortran>:/openmp>)
