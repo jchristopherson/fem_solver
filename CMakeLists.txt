@@ -44,7 +44,7 @@ if (NOT diffeq_FOUND)
   FetchContent_Declare(
     diffeq
     GIT_REPOSITORY "https://github.com/jchristopherson/diffeq"
-    GIT_TAG v3.6.0
+    GIT_TAG main
   )
   FetchContent_MakeAvailable(diffeq)
   if(NOT TARGET diffeq::diffeq)
