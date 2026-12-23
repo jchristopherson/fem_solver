@@ -77,3 +77,7 @@ examples/elasticity/*.vtu
 
 # Generated electrostatics example results
 examples/electrostatics/*.vtu
+
+# Generated modal example results
+examples/modal/*.vtu
+examples/modal/*.pvd

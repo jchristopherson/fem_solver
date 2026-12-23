@@ -29,6 +29,8 @@ add_executable(transient_elasticity transient_elasticity.f90)
 target_link_libraries(transient_elasticity PRIVATE ${PROJECT_NAME})
 add_executable(modal_elasticity modal_elasticity.f90)
 target_link_libraries(modal_elasticity PRIVATE ${PROJECT_NAME})
+add_executable(cable_stayed_bridge modal/cable_stayed_bridge.f90)
+target_link_libraries(cable_stayed_bridge PRIVATE ${PROJECT_NAME})
 add_executable(joule_heating joule_heating.f90)
 target_link_libraries(joule_heating PRIVATE ${PROJECT_NAME})
 add_executable(steady_thermal steady_thermal.f90)
@@ -67,7 +69,7 @@ set_target_properties(steady_diffusion piecewise_diffusion
     finite_strain_elasticity
     mixed_hyperelastic transient_diffusion transient_elasticity modal_elasticity joule_heating
     steady_thermal electrostatics quadrupole_lens beam_cantilever beam_dynamics shell_dynamics
-    mems_actuator
+    mems_actuator cable_stayed_bridge
     PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
 )
@@ -171,7 +173,8 @@ if (${BUILD_SHARED_LIBS} AND WIN32)
         finite_strain_elasticity
         mixed_hyperelastic transient_diffusion transient_elasticity
         modal_elasticity joule_heating steady_thermal electrostatics quadrupole_lens
-        beam_cantilever beam_dynamics shell_dynamics mems_actuator bellows)
+        beam_cantilever beam_dynamics shell_dynamics mems_actuator bellows
+        cable_stayed_bridge)
         if(NOT TARGET ${example_target})
             continue()
         endif()

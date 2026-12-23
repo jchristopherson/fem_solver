@@ -12,6 +12,7 @@ module fem_modal
     use linalg_iterative_solvers, only : csr_operator, ilu_preconditioner, &
         gmres_solve
     use fem_constraints, only : constraint_manager
+    use fem_iteration_factors, only : iteration_factors
     implicit none
     private
     public :: modal_options, modal_info, solve_modes
@@ -38,6 +39,8 @@ module fem_modal
             !! ILUT drop tolerance for the shifted stiffness.
         real(real64) :: residual_tolerance = 1d-7
             !! Maximum relative residual of each returned eigenpair.
+        logical :: use_sparse_direct = .false.
+            !! Reuse a sparse direct factorization of the shifted stiffness.
     end type
 
     type :: modal_info
@@ -51,7 +54,13 @@ module fem_modal
     end type
 
     type, extends(checked_linear_solver) :: modal_shift_solver
-        !! Prepared fixed shifted operator and ILUT preconditioner.
+        !! Prepared shifted system with either direct or iterative solves.
+        integer :: n
+            !! Order of the reduced shifted system.
+        logical :: use_sparse_direct
+            !! True when prepared with the direct backend.
+        type(iteration_factors) :: direct
+            !! Reusable sparse direct factors.
         type(csr_operator) :: matrix
             !! Shifted coefficient matrix.
         type(ilu_preconditioner) :: preconditioner
@@ -153,28 +162,45 @@ contains
             error = 'Shifted modal stiffness is invalid or nonfinite'
             return
         end if
-        allocate(upper(n),stat=stat,errmsg=message)
-        if (stat /= 0) then
-            error = 'Cannot allocate modal solver workspace: '//trim(message)
-            return
-        end if
-        call lu_factor(shifted,factors,upper, &
-            droptol=options%drop_tolerance,flag=flag)
-        if (flag == 0) flag = validate_msr_lu(factors,upper)
-        if (flag /= 0) then
-            info%linear_status = flag
-            write(details,'(i0)') flag
-            error = 'Modal shifted ILUT factorization failed (linalg status '// &
-                trim(details)//')'
-            return
+        solver%n = n
+        solver%use_sparse_direct = options%use_sparse_direct
+        if (solver%use_sparse_direct) then
+            call solver%direct%set_pattern(shifted)
+            solver%direct%matrix%values = 0d0
+            solver%direct%matrix%values(solver%direct%locate(shifted)) = &
+                shifted%values
+            call solver%direct%factor(flag)
+            if (flag /= 0) then
+                info%linear_status = flag
+                write(details,'(i0)') flag
+                error = 'Modal shifted direct factorization failed (status '// &
+                    trim(details)//')'
+                return
+            end if
+        else
+            allocate(upper(n),stat=stat,errmsg=message)
+            if (stat /= 0) then
+                error = 'Cannot allocate modal solver workspace: '//trim(message)
+                return
+            end if
+            call lu_factor(shifted,factors,upper, &
+                droptol=options%drop_tolerance,flag=flag)
+            if (flag == 0) flag = validate_msr_lu(factors,upper)
+            if (flag /= 0) then
+                info%linear_status = flag
+                write(details,'(i0)') flag
+                error = 'Modal shifted ILUT factorization failed (linalg status '// &
+                    trim(details)//')'
+                return
+            end if
+            solver%matrix = csr_operator(shifted)
+            solver%preconditioner = ilu_preconditioner(factors,upper)
+            solver%tolerance = options%linear_tolerance
+            solver%restart = restart
+            solver%max_matvecs = options%linear_max_matvecs
         end if
         kop = csr_operator(kr)
         mop = csr_operator(mr)
-        solver%matrix = csr_operator(shifted)
-        solver%preconditioner = ilu_preconditioner(factors,upper)
-        solver%tolerance = options%linear_tolerance
-        solver%restart = restart
-        solver%max_matvecs = options%linear_max_matvecs
         call eigen_symmetric_checked(kop,mop,solver,options%count, &
             options%shift,eigenvalues,reduced,info%linalg_status, &
             info%arpack_status,info%linear_status,ncv=nc, &
@@ -232,11 +258,12 @@ contains
             !! Dimension to query.
         integer :: n
             !! Requested dimension.
-        n = this%matrix%size(dim)
+        n = 0
+        if (dim == 1 .or. dim == 2) n = this%n
     end function
 ! ------------------------------------------------------------------------------
     subroutine shift_solve(this, rhs, x, status)
-        !! Solve the shifted system with a checked preconditioned GMRES.
+        !! Solve the shifted system with the prepared backend.
         class(modal_shift_solver), intent(in) :: this
             !! Prepared shifted solver.
         real(real64), intent(in) :: rhs(:)
@@ -247,6 +274,10 @@ contains
             !! Linalg solve status.
         real(real64), allocatable :: result(:)
 
+        if (this%use_sparse_direct) then
+            call this%direct%solve(rhs,x,status)
+            return
+        end if
         call gmres_solve(this%matrix,rhs,result, &
             preconditioner=this%preconditioner,tol=this%tolerance, &
             im=this%restart,maxits=this%max_matvecs,flag=status)

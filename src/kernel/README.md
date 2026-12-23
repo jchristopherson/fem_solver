@@ -126,8 +126,13 @@ tangent. Beam and shell stiffnesses are currently small-strain and do not
 include geometric prestress; thermal loads alone do not add prestress to
 those stiffnesses. Consistent shell mass retains massless drilling rotations.
 For singular mass, `options%basis_size` may need to be smaller than its default
-and no larger than the effective mass rank. Shifted ILUT/GMRES and ARPACK
-failures are reported through `error` and `info`; no drilling mass is added.
+and no larger than the effective mass rank. By default, the shifted system
+uses ILUT-preconditioned GMRES. Set `options%use_sparse_direct = .true.` to
+factor the shifted stiffness once and reuse the sparse factors in each
+Lanczos iteration, as in the
+[cable-stayed bridge example](../../examples/modal/cable_stayed_bridge.f90).
+Factorization, shifted solve, and ARPACK failures are reported through
+`error` and `info`; no drilling mass is added.
 Eigenpair residuals are checked against the Frobenius-norm backward error
 using `options%residual_tolerance`.
 The [modal elasticity example](../../examples/modal_elasticity.f90) exports

@@ -136,6 +136,17 @@ contains
         call solve_modes(stiffness,mass,constraints,options,values,modes,info,error)
         call require(error == '', 'solve unstable modes: '//error)
         call require(abs(values(1)+2d0) < 1d-8, 'negative eigenvalue preserved')
+
+        options%use_sparse_direct = .true.
+        call solve_modes(stiffness,mass,constraints,options,values,modes,info,error)
+        call require(error == '', 'direct solve with massless DOF: '//error)
+        call require(maxval(abs(values-[-2d0,4d0])) < 1d-8, &
+            'direct shift recovers the constrained eigenvalues')
+        options%shift = -2d0
+        call solve_modes(stiffness,mass,constraints,options,values,modes,info,error)
+        call require(len(error) > 0 .and. info%linear_status /= 0 .and. &
+            .not. allocated(values) .and. .not. allocated(modes), &
+            'singular direct shift returns diagnostics and no modes')
     end subroutine
 ! ------------------------------------------------------------------------------
     subroutine test_nonconvergence()

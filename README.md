@@ -293,6 +293,89 @@ build\ifx-pardiso\examples\bin\bellows.exe ^
 This writes `Bellows.vtu` beside the mesh. In ParaView, use **Warp By Vector**
 with `displacement` and a scale factor of 1.
 
+### Cable-stayed bridge modal analysis
+
+[`cable_stayed_bridge.f90`](examples/modal/cable_stayed_bridge.f90) computes
+the first ten natural modes of a two-tower bridge with a 144 m main span
+and two 72 m side spans. The concrete deck uses 576 quadratic shell
+elements, and 900 beam elements model the steel girders, cross-members,
+towers, and stays. The tower bases are fixed; the abutments restrain
+transverse and vertical translation, with longitudinal movement allowed
+at the right abutment.
+
+The plots show the warped mode shapes, colored by normalized translation
+magnitude. The warp is for visualization, not a prediction of displacement
+under load. The example uses linear elastic stiffness without cable
+prestress or sag, and mesh convergence has not been assessed.
+
+<table>
+<tr>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_1.png" alt="Cable-stayed bridge mode 1 at 0.6172 Hz" width="100%">
+<br><strong>Mode 1 — 0.6172 Hz</strong>
+</td>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_2.png" alt="Cable-stayed bridge mode 2 at 0.8179 Hz" width="100%">
+<br><strong>Mode 2 — 0.8179 Hz</strong>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_3.png" alt="Cable-stayed bridge mode 3 at 0.8539 Hz" width="100%">
+<br><strong>Mode 3 — 0.8539 Hz</strong>
+</td>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_4.png" alt="Cable-stayed bridge mode 4 at 1.1093 Hz" width="100%">
+<br><strong>Mode 4 — 1.1093 Hz</strong>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_5.png" alt="Cable-stayed bridge mode 5 at 1.2345 Hz" width="100%">
+<br><strong>Mode 5 — 1.2345 Hz</strong>
+</td>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_6.png" alt="Cable-stayed bridge mode 6 at 1.4563 Hz" width="100%">
+<br><strong>Mode 6 — 1.4563 Hz</strong>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_7.png" alt="Cable-stayed bridge mode 7 at 1.8498 Hz" width="100%">
+<br><strong>Mode 7 — 1.8498 Hz</strong>
+</td>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_8.png" alt="Cable-stayed bridge mode 8 at 2.0564 Hz" width="100%">
+<br><strong>Mode 8 — 2.0564 Hz</strong>
+</td>
+</tr>
+<tr>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_9.png" alt="Cable-stayed bridge mode 9 at 2.3349 Hz" width="100%">
+<br><strong>Mode 9 — 2.3349 Hz</strong>
+</td>
+<td width="50%" align="center">
+<img src="examples/modal/Mode_10.png" alt="Cable-stayed bridge mode 10 at 2.4350 Hz" width="100%">
+<br><strong>Mode 10 — 2.4350 Hz</strong>
+</td>
+</tr>
+</table>
+
+Build and run the example from the repository root, for example on Windows:
+
+```powershell
+cmake --preset gfortran-release-shared -DBUILD_FEM_SOLVER_EXAMPLES=ON
+cmake --build --preset gfortran-release-shared --target cable_stayed_bridge
+.\build\gfortran-release-shared\examples\bin\cable_stayed_bridge.exe `
+    examples\modal\cable_stayed_bridge.pvd
+```
+
+Open the generated PVD collection in ParaView and apply **Warp By Vector**
+with `mode_shape`. Use the time controls to select a mode; each step is
+the mode number, not physical time. The
+[example guide](examples/modal/README.md) shows how to display the
+frequency as a label that updates with the selected mode.
+
 ### Thermally actuated MEMS example
 
 [`mems_actuator.f90`](examples/coupled/mems_actuator.f90) solves a silicon
