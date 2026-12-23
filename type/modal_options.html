@@ -88,7 +88,7 @@
           <li id="statements"><i class="fa fa-list-ol"></i>
             <a data-toggle="tooltip"
                data-placement="bottom" data-html="true"
-               title="<p> 2.0% of total for derived types.</p>Including implementation: 12 statements,  0.4% of total for derived types.">12 statements</a>
+               title="<p> 2.1% of total for derived types.</p>Including implementation: 13 statements,  0.4% of total for derived types.">13 statements</a>
           </li>
 
             <li id="source-file">
@@ -126,15 +126,16 @@
       <div id="vars-0" class="panel-collapse collapse">
         <div class="list-group">
             <a class="list-group-item" href="../type/modal_options.html#variable-basis_size">basis_size</a>
-            <a class="list-group-item" href="../type/modal_options.html#variable-count~2">count</a>
-            <a class="list-group-item" href="../type/modal_options.html#variable-drop_tolerance">drop_tolerance</a>
+            <a class="list-group-item" href="../type/modal_options.html#variable-count~3">count</a>
+            <a class="list-group-item" href="../type/modal_options.html#variable-drop_tolerance~2">drop_tolerance</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-linear_max_matvecs">linear_max_matvecs</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-linear_restart">linear_restart</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-linear_tolerance">linear_tolerance</a>
-            <a class="list-group-item" href="../type/modal_options.html#variable-max_iterations">max_iterations</a>
+            <a class="list-group-item" href="../type/modal_options.html#variable-max_iterations~2">max_iterations</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-residual_tolerance">residual_tolerance</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-shift~2">shift</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-tolerance~2">tolerance</a>
+            <a class="list-group-item" href="../type/modal_options.html#variable-use_sparse_direct">use_sparse_direct</a>
         </div>
       </div>
     </div>
@@ -179,15 +180,16 @@
       <div id="vars-1" class="panel-collapse collapse">
         <div class="list-group">
             <a class="list-group-item" href="../type/modal_options.html#variable-basis_size">basis_size</a>
-            <a class="list-group-item" href="../type/modal_options.html#variable-count~2">count</a>
-            <a class="list-group-item" href="../type/modal_options.html#variable-drop_tolerance">drop_tolerance</a>
+            <a class="list-group-item" href="../type/modal_options.html#variable-count~3">count</a>
+            <a class="list-group-item" href="../type/modal_options.html#variable-drop_tolerance~2">drop_tolerance</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-linear_max_matvecs">linear_max_matvecs</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-linear_restart">linear_restart</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-linear_tolerance">linear_tolerance</a>
-            <a class="list-group-item" href="../type/modal_options.html#variable-max_iterations">max_iterations</a>
+            <a class="list-group-item" href="../type/modal_options.html#variable-max_iterations~2">max_iterations</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-residual_tolerance">residual_tolerance</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-shift~2">shift</a>
             <a class="list-group-item" href="../type/modal_options.html#variable-tolerance~2">tolerance</a>
+            <a class="list-group-item" href="../type/modal_options.html#variable-use_sparse_direct">use_sparse_direct</a>
         </div>
       </div>
     </div>
@@ -245,7 +247,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-count~2"></span>
+              <span class="anchor" id="variable-count~3"></span>
               integer,
             </td>
               <td>public</td>
@@ -262,7 +264,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-drop_tolerance"></span>
+              <span class="anchor" id="variable-drop_tolerance~2"></span>
               real(kind=real64),
             </td>
               <td>public</td>
@@ -330,7 +332,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-max_iterations"></span>
+              <span class="anchor" id="variable-max_iterations~2"></span>
               integer,
             </td>
               <td>public</td>
@@ -396,6 +398,23 @@
                 <p>Nonnegative ARPACK tolerance; zero selects machine precision.</p>
             </td>
         </tr>
+        <tr>
+            <td>
+              <span class="anchor" id="variable-use_sparse_direct"></span>
+              logical,
+            </td>
+              <td>public</td>
+            <td>
+              
+            </td>
+            <td>::</td>
+            <td><strong>use_sparse_direct</strong></td>
+<td> =</td>
+                <td>.false.</td>
+            <td>
+                <p>Reuse a sparse direct factorization of the shifted stiffness.</p>
+            </td>
+        </tr>
     </tbody>
   </table>
 
@@ -421,7 +440,7 @@
           <p class="text-right">
             Documentation generated by 
             <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-12-23 19:47            </p>
+ on 2026-12-23 21:06            </p>
         </div>
       </div>
       <br>

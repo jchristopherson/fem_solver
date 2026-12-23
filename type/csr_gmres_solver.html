@@ -125,11 +125,11 @@
       </div>
       <div id="vars-0" class="panel-collapse collapse">
         <div class="list-group">
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-absolute_tolerance">absolute_tolerance</a>
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-drop_tolerance~2">drop_tolerance</a>
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-max_matvecs~2">max_matvecs</a>
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-relative_tolerance~2">relative_tolerance</a>
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-restart~2">restart</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-absolute_tolerance~2">absolute_tolerance</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-drop_tolerance">drop_tolerance</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-max_matvecs">max_matvecs</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-relative_tolerance~4">relative_tolerance</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-restart">restart</a>
             <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-use_ilut">use_ilut</a>
         </div>
       </div>
@@ -158,7 +158,7 @@
       </div>
       <div id="boundprocs-0" class="panel-collapse collapse">
         <div class="list-group">
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#boundprocedure-solve~4">solve</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#boundprocedure-solve~6">solve</a>
         </div>
       </div>
     </div>
@@ -186,11 +186,11 @@
       </div>
       <div id="vars-1" class="panel-collapse collapse">
         <div class="list-group">
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-absolute_tolerance">absolute_tolerance</a>
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-drop_tolerance~2">drop_tolerance</a>
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-max_matvecs~2">max_matvecs</a>
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-relative_tolerance~2">relative_tolerance</a>
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-restart~2">restart</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-absolute_tolerance~2">absolute_tolerance</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-drop_tolerance">drop_tolerance</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-max_matvecs">max_matvecs</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-relative_tolerance~4">relative_tolerance</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-restart">restart</a>
             <a class="list-group-item" href="../type/csr_gmres_solver.html#variable-use_ilut">use_ilut</a>
         </div>
       </div>
@@ -219,7 +219,7 @@
       </div>
       <div id="boundprocs-1" class="panel-collapse collapse">
         <div class="list-group">
-            <a class="list-group-item" href="../type/csr_gmres_solver.html#boundprocedure-solve~4">solve</a>
+            <a class="list-group-item" href="../type/csr_gmres_solver.html#boundprocedure-solve~6">solve</a>
         </div>
       </div>
     </div>
@@ -244,7 +244,7 @@
     <tbody>
         <tr>
             <td>
-              <span class="anchor" id="variable-absolute_tolerance"></span>
+              <span class="anchor" id="variable-absolute_tolerance~2"></span>
               real(kind=real64),
             </td>
               <td>public</td>
@@ -261,7 +261,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-drop_tolerance~2"></span>
+              <span class="anchor" id="variable-drop_tolerance"></span>
               real(kind=real64),
             </td>
               <td>public</td>
@@ -278,7 +278,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-max_matvecs~2"></span>
+              <span class="anchor" id="variable-max_matvecs"></span>
               integer,
             </td>
               <td>public</td>
@@ -295,7 +295,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-relative_tolerance~2"></span>
+              <span class="anchor" id="variable-relative_tolerance~4"></span>
               real(kind=real64),
             </td>
               <td>public</td>
@@ -312,7 +312,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-restart~2"></span>
+              <span class="anchor" id="variable-restart"></span>
               integer,
             </td>
               <td>public</td>
@@ -355,7 +355,7 @@
       <section>
         <h2>Type-Bound Procedures</h2>
             <div class="panel panel-default">
-    <div class="panel-heading codesum"><span class="anchor" id="boundprocedure-solve~4"></span><h3>procedure, public :: <strong>solve</strong>  => solve_csr_gmres         
+    <div class="panel-heading codesum"><span class="anchor" id="boundprocedure-solve~6"></span><h3>procedure, public :: <strong>solve</strong>  => solve_csr_gmres         
     </h3></div>
     <ul class="list-group">
         <li class="list-group-item">
@@ -492,7 +492,7 @@ returns an unallocated solution and a nonempty error.</p>
           <p class="text-right">
             Documentation generated by 
             <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-12-23 19:47            </p>
+ on 2026-12-23 21:06            </p>
         </div>
       </div>
       <br>
