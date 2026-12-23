@@ -7,15 +7,15 @@ if(NOT TARGET OpenMP::OpenMP_Fortran)
 endif()
 
 if(NOT TARGET linalg::linalg)
-  find_dependency(linalg 4.1 CONFIG)
+  find_dependency(linalg CONFIG)
 endif()
 
 if(NOT TARGET autodiff::autodiff)
-  find_dependency(autodiff 1.1 CONFIG)
+  find_dependency(autodiff CONFIG)
 endif()
 
 if (NOT TARGET diffeq::diffeq)
-  find_dependency(diffeq 3.6 CONFIG)
+  find_dependency(diffeq CONFIG)
 endif()
 
 if(NOT TARGET "@PROJECT_NAME@::@PROJECT_NAME@")
