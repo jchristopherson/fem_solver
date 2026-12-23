@@ -304,7 +304,9 @@ contains
         end if
         select type (args)
         type is (ggl_argument)
-            associate(ctx => args%context)
+            block
+                type(ggl_context), pointer :: ctx
+                ctx => args%context
                 n = size(force)
                 call ctx%problem%residual(time,state(:n),force,evaluation, &
                     message)
@@ -319,7 +321,7 @@ contains
                     matmul(ctx%damping,state(n+1:))
                 if (.not. all(ieee_is_finite(force))) &
                     call callback_failure(ctx,'Nonfinite GGL force',status)
-            end associate
+            end block
         class default
             status%error_flag = callback_fatal
         end select
@@ -371,14 +373,16 @@ contains
         end if
         select type (args)
         type is (ggl_argument)
-            associate(ctx => args%context)
+            block
+                type(ggl_context), pointer :: ctx
+                ctx => args%context
                 call ctx%constraints%residual(u,value,evaluation,message)
                 call callback_result(ctx,evaluation,message,status, &
                     'Constraint')
                 if (status%error_flag /= 0) return
                 if (.not. all(ieee_is_finite(value))) &
                     call callback_failure(ctx,'Nonfinite GGL constraint',status)
-            end associate
+            end block
         class default
             status%error_flag = callback_fatal
         end select
@@ -405,14 +409,16 @@ contains
         end if
         select type (args)
         type is (ggl_argument)
-            associate(ctx => args%context)
+            block
+                type(ggl_context), pointer :: ctx
+                ctx => args%context
                 call ctx%constraints%jacobian(u,jacobian,evaluation,message)
                 call callback_result(ctx,evaluation,message,status, &
                     'Constraint Jacobian')
                 if (status%error_flag /= 0) return
                 if (.not. all(ieee_is_finite(jacobian))) &
                     call callback_failure(ctx,'Nonfinite GGL Jacobian',status)
-            end associate
+            end block
         class default
             status%error_flag = callback_fatal
         end select
@@ -443,7 +449,9 @@ contains
         end if
         select type (args)
         type is (ggl_argument)
-            associate(ctx => args%context)
+            block
+                type(ggl_context), pointer :: ctx
+                ctx => args%context
                 call ctx%constraints%curvature(u,direction,velocity,value, &
                     evaluation,message)
                 call callback_result(ctx,evaluation,message,status, &
@@ -451,7 +459,7 @@ contains
                 if (status%error_flag /= 0) return
                 if (.not. all(ieee_is_finite(value))) &
                     call callback_failure(ctx,'Nonfinite GGL curvature',status)
-            end associate
+            end block
         class default
             status%error_flag = callback_fatal
         end select

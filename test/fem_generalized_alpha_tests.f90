@@ -15,6 +15,8 @@ module generalized_alpha_test_model
             !! Upper bound used to exercise recoverable trials.
         logical :: fatal_domain = .false.
             !! Report a fatal error instead of a recoverable trial.
+        logical :: fail_tangent = .false.
+            !! Report a tangent callback failure.
     contains
         procedure :: residual => spring_residual
         procedure :: tangent => spring_tangent
@@ -57,6 +59,10 @@ contains
             !! Empty success status.
         real(real64), allocatable :: dense(:,:)
         integer :: i
+        if (this%fail_tangent) then
+            error = 'Oscillator tangent failed'
+            return
+        end if
         allocate(dense(size(x),size(x)),source=0d0)
         do i = 1, size(x)
             dense(i,i) = 1d0
@@ -248,6 +254,13 @@ contains
             [0d0,1d0],[1d0,0d0],[0d0,0d0],tt,xx,vv,message)
         call require(index(message,'Oscillator trial outside domain') > 0, &
             'BDF propagates force callback diagnostics')
+        spring%fatal_domain = .false.
+        spring%maximum_displacement = huge(1d0)
+        spring%fail_tangent = .true.
+        call integrate_bdf_dynamics(spring,m,coupled,integrator, &
+            [0d0,1d0],[1d0,0d0],[0d0,0d0],tt,xx,vv,message)
+        call require(index(message,'Oscillator tangent failed') > 0 .and. &
+            .not. allocated(tt), 'BDF propagates tangent callback diagnostics')
     end subroutine
 
     subroutine test_affine_damping()

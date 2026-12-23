@@ -221,7 +221,9 @@ contains
         end if
         select type (args)
         type is (bdf_argument)
-            associate(ctx => args%context)
+            block
+                type(bdf_context), pointer :: ctx
+                ctx => args%context
                 nf = ctx%constraints%free_size()
                 call ctx%constraints%expand(state(:nf),full,error)
                 if (len(error) /= 0) then
@@ -248,7 +250,7 @@ contains
                 rhs(nf+1:) = -reduced
                 if (ctx%has_damping) rhs(nf+1:) = rhs(nf+1:)- &
                     matmul(ctx%damping,state(nf+1:))
-            end associate
+            end block
         class default
             status%error_flag = callback_fatal
         end select
@@ -277,7 +279,9 @@ contains
         end if
         select type (args)
         type is (bdf_argument)
-            associate(ctx => args%context)
+            block
+                type(bdf_context), pointer :: ctx
+                ctx => args%context
                 nf = ctx%constraints%free_size()
                 call ctx%constraints%expand(state(:nf),full,error)
                 if (len(error) /= 0) then
@@ -307,7 +311,7 @@ contains
                 end if
                 call block_matrix(reduced_k,empty,.false.,jac,error)
                 if (len(error) /= 0) call failure(ctx,error,status,.false.)
-            end associate
+            end block
         class default
             status%error_flag = callback_fatal
         end select
@@ -335,13 +339,15 @@ contains
         end if
         select type (args)
         type is (bdf_argument)
-            associate(ctx => args%context)
+            block
+                type(bdf_context), pointer :: ctx
+                ctx => args%context
                 nf = ctx%constraints%free_size()
                 empty = create_empty_csr_matrix(nf,nf,0)
                 empty%row_indices = 1
                 call block_matrix(empty,ctx%mass,.true.,mass,error)
                 if (len(error) /= 0) call failure(ctx,error,status,.false.)
-            end associate
+            end block
         class default
             status%error_flag = callback_fatal
         end select
