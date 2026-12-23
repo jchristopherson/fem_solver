@@ -173,7 +173,8 @@ jobs:
           mkdir -p consumer
           cat > consumer/CMakeLists.txt <<'EOF'
           cmake_minimum_required(VERSION 3.24)
-          project(fem_solver_consumer LANGUAGES Fortran)
+          # FindBLAS requires C or CXX to detect Intel MKL.
+          project(fem_solver_consumer LANGUAGES Fortran C)
 
           find_package(fem_solver CONFIG REQUIRED)
 

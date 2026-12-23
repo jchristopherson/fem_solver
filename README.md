@@ -126,6 +126,15 @@ multi-configuration generator such as Visual Studio, add `--config Debug` or
 `--config Release` to the build command and `-C Debug` or `-C Release` to
 `ctest`.
 
+When consuming an installed static build with Intel MKL, enable C or C++ as
+well as Fortran in the consuming CMake project. CMake's BLAS finder needs one
+of those languages to detect MKL, for example:
+
+```cmake
+project(my_project LANGUAGES Fortran C)
+find_package(fem_solver CONFIG REQUIRED)
+```
+
 Compiler-specific CMake presets are provided in
 [`CMakePresets.json`](CMakePresets.json). See [STYLE_GUIDE.md](STYLE_GUIDE.md)
 for contribution and formatting conventions.
