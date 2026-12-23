@@ -11,7 +11,11 @@ set(CMAKE_Fortran_STANDARD_REQUIRED TRUE)
 # of a large model overflow the limit (1 MB by default on Windows). Set this
 # before the dependencies are added, as they work on arrays of the same size.
 if(CMAKE_Fortran_COMPILER_ID MATCHES "Intel|IntelLLVM")
-  add_compile_options($<$<COMPILE_LANGUAGE:Fortran>:-heap-arrays>)
+  if(WIN32)
+    add_compile_options($<$<COMPILE_LANGUAGE:Fortran>:/heap-arrays>)
+  else()
+    add_compile_options($<$<COMPILE_LANGUAGE:Fortran>:-heap-arrays>)
+  endif()
 endif()
 
 # Find LINALG and autodiff, or build compatible versions.
