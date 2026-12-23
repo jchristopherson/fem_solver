@@ -1,5 +1,0 @@
-set(FEM_PHYSICS_ELECTRICAL_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/fem_electrostatics.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/fem_electrical.f90
-    PARENT_SCOPE
-)

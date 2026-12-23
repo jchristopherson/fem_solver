@@ -1,4 +1,0 @@
-set(FEM_THERMAL_APPLICATION_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/fem_thermal_analysis.f90
-    PARENT_SCOPE
-)

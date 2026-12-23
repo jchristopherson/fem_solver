@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+   <meta name="description" content="FEM_SOLVER is a modern Fortran finite element library with a reusable numerical kernel, extensible physics formulations, and high-level multiphysics analysis workflows.">
+    <meta name="author" content="Jason Christopherson" >
+    <link rel="icon" href="../favicon.png">
+
+    <title>All Modules &ndash; FEM_SOLVER
+</title>
+
+    <link href="../css/bootstrap.min.css" rel="stylesheet">
+    <link href="../css/pygments.css" rel="stylesheet">
+    <link href="../css/font-awesome.min.css" rel="stylesheet">
+    <link href="../css/local.css" rel="stylesheet">
+    <link  href="../tipuesearch/tipuesearch.css" rel="stylesheet">
+
+    <!-- HTML5 shim and Respond.js for IE8 support of HTML5 elements and media queries -->
+    <!--[if lt IE 9]>
+      <script src="https://oss.maxcdn.com/html5shiv/3.7.2/html5shiv.min.js"></script>
+      <script src="https://oss.maxcdn.com/respond/1.4.2/respond.min.js"></script>
+    <![endif]-->
+    
+    <script src="../js/jquery-2.1.3.min.js"></script>
+    <script src="../js/svg-pan-zoom.min.js"></script>
+
+  </head>
+
+  <body>
+
+    <!-- Fixed navbar -->
+    <nav class="navbar navbar-inverse navbar-fixed-top">
+      <div class="container">
+        <div class="navbar-header">
+          <button type="button" class="navbar-toggle collapsed" data-toggle="collapse" data-target="#navbar" aria-expanded="false" aria-controls="navbar">
+            <span class="sr-only">Toggle navigation</span>
+            <span class="icon-bar"></span>
+            <span class="icon-bar"></span>
+            <span class="icon-bar"></span>
+          </button>
+          <a class="navbar-brand" href="../index.html">FEM_SOLVER </a>
+        </div>
+        <div id="navbar" class="navbar-collapse collapse">
+          <ul class="nav navbar-nav">
+            <li class="dropdown hidden-xs visible-sm visible-md hidden-lg">
+              <a href="#" class="dropdown-toggle"
+              data-toggle="dropdown" role="button"
+              aria-haspopup="true"
+     aria-expanded="false">Contents <span class="caret"></span></a>
+        <ul class="dropdown-menu">
+            <li><a href="../lists/files.html">Source Files</a></li>
+            <li><a href="../lists/modules.html">Modules</a></li>
+            <li><a href="../lists/procedures.html">Procedures</a></li>
+                   <li><a href="../lists/types.html">Derived Types</a></li>
+       
+            </ul>
+        
+            </li>
+<li class="visible-xs hidden-sm visible-lg"><a href="../lists/files.html">Source Files</a></li>
+<li class="visible-xs hidden-sm visible-lg"><a href="../lists/modules.html">Modules</a></li>
+<li class="visible-xs hidden-sm visible-lg"><a href="../lists/procedures.html">Procedures</a></li>
+                             <li class="visible-xs hidden-sm visible-lg"><a href="../lists/types.html">Derived Types</a></li>
+          </ul>
+        <form action="../search.html" class="navbar-form navbar-right" role="search">
+        <div class="form-group">
+          <input type="text" class="form-control" placeholder="Search" name="q" id="tipue_search_input" autocomplete="off" required>
+        </div>
+<!--
+        <button type="submit" class="btn btn-default">Submit</button>
+-->
+        </form>
+        </div><!--/.nav-collapse -->
+      </div>
+    </nav>
+
+    <div class="container">
+      <div class="row">
+        <div class="col-lg-12" id='text'>
+			 <h1>Modules</h1>
+			 <table class="table">
+			 <thead><tr><th>Module</th><th>Source File</th><th>Description</th></tr></thead>
+			 <tbody>
+			   <tr class="active"><td><a href='../module/fem_application.html'>fem_application</a></td><td><a href='../sourcefile/fem_application.f90.html'>fem_application.f90</a></td><td><p>An umbrella module for the FEM_SOLVER application code.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_assembly.html'>fem_assembly</a></td><td><a href='../sourcefile/fem_assembly.f90.html'>fem_assembly.f90</a></td><td><p>Physics-independent nodal DOF numbering and sparse assembly.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_bdf_dynamics.html'>fem_bdf_dynamics</a></td><td><a href='../sourcefile/fem_bdf_dynamics.f90.html'>fem_bdf_dynamics.f90</a></td><td><p>BDF integration of second-order systems with fixed affine constraints.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_beam.html'>fem_beam</a></td><td><a href='../sourcefile/fem_beam.f90.html'>fem_beam.f90</a></td><td><p>Small-displacement, small-rotation spatial beam assembly.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_beam_dynamic.html'>fem_beam_dynamic</a></td><td><a href='../sourcefile/fem_beam_dynamic.f90.html'>fem_beam_dynamic.f90</a></td><td><p>Linear structural force adapter for structural time integrators.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_beam_shell_analysis.html'>fem_beam_shell_analysis</a></td><td><a href='../sourcefile/fem_beam_shell_analysis.f90.html'>fem_beam_shell_analysis.f90</a></td><td><p>Combined static and modal workflows for beam-shell structures.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_boundary_conditions.html'>fem_boundary_conditions</a></td><td><a href='../sourcefile/fem_boundary_conditions.f90.html'>fem_boundary_conditions.f90</a></td><td><p>Physics-independent descriptions of scalar boundary conditions.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_constraints.html'>fem_constraints</a></td><td><a href='../sourcefile/fem_constraints.f90.html'>fem_constraints.f90</a></td><td><p>Affine reduction of prescribed and multipoint constraints.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_csv.html'>fem_csv</a></td><td><a href='../sourcefile/fem_csv.f90.html'>fem_csv.f90</a></td><td><p>CSV output of node IDs, coordinates, and scalar nodal fields.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_diffusion.html'>fem_diffusion</a></td><td><a href='../sourcefile/fem_diffusion.f90.html'>fem_diffusion.f90</a></td><td><p>Steady scalar diffusion on planar and spatial isoparametric cells.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_diffusion_neumann.html'>fem_diffusion_neumann</a></td><td><a href='../sourcefile/fem_diffusion_neumann.f90.html'>fem_diffusion_neumann.f90</a></td><td><p>Gauge handling for steady pure-Neumann diffusion systems.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_diffusion_nonlinear.html'>fem_diffusion_nonlinear</a></td><td><a href='../sourcefile/fem_diffusion_nonlinear.f90.html'>fem_diffusion_nonlinear.f90</a></td><td><p>Adapter between nonlinear diffusion assembly and the kernel solver.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_diffusion_transient.html'>fem_diffusion_transient</a></td><td><a href='../sourcefile/fem_diffusion_transient.f90.html'>fem_diffusion_transient.f90</a></td><td><p>Time integration of the semidiscrete diffusion equations.</p><a href="../module/fem_diffusion_transient.html" class="pull-right"><emph>Read more&hellip;</emph></a></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_direct_ode_solver.html'>fem_direct_ode_solver</a></td><td><a href='../sourcefile/fem_direct_ode_solver.f90.html'>fem_direct_ode_solver.f90</a></td><td><p>Sparse direct linear solver for implicit first-order equations.</p><a href="../module/fem_direct_ode_solver.html" class="pull-right"><emph>Read more&hellip;</emph></a></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_direct_solver.html'>fem_direct_solver</a></td><td><a href='../sourcefile/fem_direct_solver.f90.html'>fem_direct_solver.f90</a></td><td><p>Direct solution of assembled sparse linear systems.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_dirichlet.html'>fem_dirichlet</a></td><td><a href='../sourcefile/fem_dirichlet.f90.html'>fem_dirichlet.f90</a></td><td><p>Translation and elimination of prescribed nodal DOFs.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_elasticity.html'>fem_elasticity</a></td><td><a href='../sourcefile/fem_elasticity.f90.html'>fem_elasticity.f90</a></td><td><p>Small-strain linear elasticity on planar cells.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_elasticity_3d.html'>fem_elasticity_3d</a></td><td><a href='../sourcefile/fem_elasticity_3d.f90.html'>fem_elasticity_3d.f90</a></td><td><p>Small-strain linear elasticity on three-dimensional solid cells.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_elasticity_dynamic.html'>fem_elasticity_dynamic</a></td><td><a href='../sourcefile/fem_elasticity_dynamic.f90.html'>fem_elasticity_dynamic.f90</a></td><td><p>Elastic force adapter for second-order kernel integrators.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_elasticity_mass.html'>fem_elasticity_mass</a></td><td><a href='../sourcefile/fem_elasticity_mass.f90.html'>fem_elasticity_mass.f90</a></td><td><p>Consistent vector-valued reference mass for structural dynamics.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_elasticity_materials.html'>fem_elasticity_materials</a></td><td><a href='../sourcefile/fem_elasticity_materials.f90.html'>fem_elasticity_materials.f90</a></td><td><p>Small-strain constitutive and prescribed temperature data.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_electrical.html'>fem_electrical</a></td><td><a href='../sourcefile/fem_electrical.f90.html'>fem_electrical.f90</a></td><td><p>Quasistatic electrical conduction and Joule-heating source evaluation.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_electrical_post.html'>fem_electrical_post</a></td><td><a href='../sourcefile/fem_electrical_post.f90.html'>fem_electrical_post.f90</a></td><td><p>ParaView output for electrical conduction.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_electrostatic_analysis.html'>fem_electrostatic_analysis</a></td><td><a href='../sourcefile/fem_electrostatic_analysis.f90.html'>fem_electrostatic_analysis.f90</a></td><td><p>End-to-end linear dielectric electrostatic analysis.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_electrostatic_post.html'>fem_electrostatic_post</a></td><td><a href='../sourcefile/fem_electrostatic_post.f90.html'>fem_electrostatic_post.f90</a></td><td><p>ParaView output for dielectric electrostatic solutions.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_electrostatics.html'>fem_electrostatics</a></td><td><a href='../sourcefile/fem_electrostatics.f90.html'>fem_electrostatics.f90</a></td><td><p>Linear dielectric electrostatics on planar and spatial meshes.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_elements.html'>fem_elements</a></td><td><a href='../sourcefile/fem_elements.f90.html'>fem_elements.f90</a></td><td><p>Extensible reference elements and standard Lagrange shape functions.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_finite_strain_material.html'>fem_finite_strain_material</a></td><td><a href='../sourcefile/fem_finite_strain_material.f90.html'>fem_finite_strain_material.f90</a></td><td><p>Total-Lagrangian St. Venant--Kirchhoff material-point calculations.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_finite_strain_problem.html'>fem_finite_strain_problem</a></td><td><a href='../sourcefile/fem_finite_strain_problem.f90.html'>fem_finite_strain_problem.f90</a></td><td><p>Adapter between finite-strain assembly and the kernel Newton solver.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_frequency_response.html'>fem_frequency_response</a></td><td><a href='../sourcefile/fem_frequency_response.f90.html'>fem_frequency_response.f90</a></td><td><p>Harmonic structural response by modal superposition.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_generalized_alpha.html'>fem_generalized_alpha</a></td><td><a href='../sourcefile/fem_generalized_alpha.f90.html'>fem_generalized_alpha.f90</a></td><td><p>Generalized-alpha stepping for second-order mechanical systems.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_ggl_dynamics.html'>fem_ggl_dynamics</a></td><td><a href='../sourcefile/fem_ggl_dynamics.f90.html'>fem_ggl_dynamics.f90</a></td><td><p>BDF dynamics with autonomous holonomic constraints via DIFFEQ GGL.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_gmsh.html'>fem_gmsh</a></td><td><a href='../sourcefile/fem_gmsh.f90.html'>fem_gmsh.f90</a></td><td><p>Reader for ASCII Gmsh MSH 4.1 meshes.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_hyperelastic_material.html'>fem_hyperelastic_material</a></td><td><a href='../sourcefile/fem_hyperelastic_material.f90.html'>fem_hyperelastic_material.f90</a></td><td><p>Isotropic mixed Mooney--Rivlin material-point response.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_iteration_factors.html'>fem_iteration_factors</a></td><td><a href='../sourcefile/fem_iteration_factors.f90.html'>fem_iteration_factors.f90</a></td><td><p>Factors for the matrices of an implicit time integrator.</p><a href="../module/fem_iteration_factors.html" class="pull-right"><emph>Read more&hellip;</emph></a></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_kernel.html'>fem_kernel</a></td><td><a href='../sourcefile/fem_kernel.f90.html'>fem_kernel.f90</a></td><td><p>An umbrella module for the FEM_SOLVER kernel functionallity.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_linear_analysis.html'>fem_linear_analysis</a></td><td><a href='../sourcefile/fem_linear_analysis.f90.html'>fem_linear_analysis.f90</a></td><td><p>Application-level workflows for constrained linear systems.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_linear_solvers.html'>fem_linear_solvers</a></td><td><a href='../sourcefile/fem_linear_solvers.f90.html'>fem_linear_solvers.f90</a></td><td><p>Physics-independent sparse linear system solvers.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_mapping.html'>fem_mapping</a></td><td><a href='../sourcefile/fem_mapping.f90.html'>fem_mapping.f90</a></td><td><p>Physical gradients and integration measures for planar, surface and solid cells.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_mesh.html'>fem_mesh</a></td><td><a href='../sourcefile/fem_mesh.f90.html'>fem_mesh.f90</a></td><td><p>Format-independent mesh and nodal output data.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_mesh_io.html'>fem_mesh_io</a></td><td><a href='../sourcefile/fem_mesh_io.f90.html'>fem_mesh_io.f90</a></td><td><p>Extensible mesh reader and output writer contracts.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_mixed_hyperelastic.html'>fem_mixed_hyperelastic</a></td><td><a href='../sourcefile/fem_mixed_hyperelastic.f90.html'>fem_mixed_hyperelastic.f90</a></td><td><p>Mixed displacement-pressure finite-strain hyperelasticity.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_modal.html'>fem_modal</a></td><td><a href='../sourcefile/fem_modal.f90.html'>fem_modal.f90</a></td><td><p>Constrained sparse symmetric structural eigenproblems.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_modal_participation.html'>fem_modal_participation</a></td><td><a href='../sourcefile/fem_modal_participation.f90.html'>fem_modal_participation.f90</a></td><td><p>Translational effective mass and participation of structural modes.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_nonlinear_solvers.html'>fem_nonlinear_solvers</a></td><td><a href='../sourcefile/fem_nonlinear_solvers.f90.html'>fem_nonlinear_solvers.f90</a></td><td><p>Constrained Newton solves with trial-only residual evaluations.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_physics.html'>fem_physics</a></td><td><a href='../sourcefile/fem_physics.f90.html'>fem_physics.f90</a></td><td><p>An umbrella module for the FEM_SOLVER physics functionallity.,</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_post_processing.html'>fem_post_processing</a></td><td><a href='../sourcefile/fem_post_processing.f90.html'>fem_post_processing.f90</a></td><td><p>Recover weighted cell and nodal averages from quadrature samples.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_quadrature.html'>fem_quadrature</a></td><td><a href='../sourcefile/fem_quadrature.f90.html'>fem_quadrature.f90</a></td><td><p>Polynomial-exact integration rules on reference cells.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_regions.html'>fem_regions</a></td><td><a href='../sourcefile/fem_regions.f90.html'>fem_regions.f90</a></td><td><p>Resolve physical groups to external cell and node IDs.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_shell.html'>fem_shell</a></td><td><a href='../sourcefile/fem_shell.f90.html'>fem_shell.f90</a></td><td><p>Small-strain curved director shell mechanics.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_shell_geometry.html'>fem_shell_geometry</a></td><td><a href='../sourcefile/fem_shell_geometry.f90.html'>fem_shell_geometry.f90</a></td><td><p>Shared input validation for quadratic director shell assembly.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_shell_mass.html'>fem_shell_mass</a></td><td><a href='../sourcefile/fem_shell_mass.f90.html'>fem_shell_mass.f90</a></td><td><p>Reference inertia for quadratic director-based shell geometry.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_solver.html'>fem_solver</a></td><td><a href='../sourcefile/fem_solver.f90.html'>fem_solver.f90</a></td><td><p>An umbrella module for the FEM_SOLVER library.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_sparse_factors.html'>fem_sparse_factors</a></td><td><a href='../sourcefile/fem_sparse_factors_pardiso.f90.html'>fem_sparse_factors_pardiso.f90</a></td><td><p>Retained sparse factorizations using LINALG's PARDISO interface.</p><a href="../module/fem_sparse_factors.html" class="pull-right"><emph>Read more&hellip;</emph></a></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_sparse_factors~2.html'>fem_sparse_factors</a></td><td><a href='../sourcefile/fem_sparse_factors_native.f90.html'>fem_sparse_factors_native.f90</a></td><td><p>Retained sparse factorizations using LINALG's portable direct solver.</p><a href="../module/fem_sparse_factors~2.html" class="pull-right"><emph>Read more&hellip;</emph></a></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_structural_analysis.html'>fem_structural_analysis</a></td><td><a href='../sourcefile/fem_structural_analysis.f90.html'>fem_structural_analysis.f90</a></td><td><p>Static and modal workflows for small-strain beams and shells.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_structural_bdf_solver.html'>fem_structural_bdf_solver</a></td><td><a href='../sourcefile/fem_structural_bdf_solver.f90.html'>fem_structural_bdf_solver.f90</a></td><td><p>Linear solver specialized for the structural BDF iteration matrix.</p><a href="../module/fem_structural_bdf_solver.html" class="pull-right"><emph>Read more&hellip;</emph></a></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_structural_fields.html'>fem_structural_fields</a></td><td><a href='../sourcefile/fem_structural_fields.f90.html'>fem_structural_fields.f90</a></td><td><p>Small-strain solid field recovery at integration points.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_structural_post.html'>fem_structural_post</a></td><td><a href='../sourcefile/fem_structural_post.f90.html'>fem_structural_post.f90</a></td><td><p>ParaView output for nodal structural states and modes.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_temperature_transfer.html'>fem_temperature_transfer</a></td><td><a href='../sourcefile/fem_temperature_transfer.f90.html'>fem_temperature_transfer.f90</a></td><td><p>Transfer scalar finite-element temperatures to structural mesh nodes.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_thermal.html'>fem_thermal</a></td><td><a href='../sourcefile/fem_thermal.f90.html'>fem_thermal.f90</a></td><td><p>Thermal conduction and transient heat transfer.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_thermal_analysis.html'>fem_thermal_analysis</a></td><td><a href='../sourcefile/fem_thermal_analysis.f90.html'>fem_thermal_analysis.f90</a></td><td><p>Application-level steady-state thermal conduction workflows.</p></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_thermal_post.html'>fem_thermal_post</a></td><td><a href='../sourcefile/fem_thermal_post.f90.html'>fem_thermal_post.f90</a></td><td><p>ParaView output for thermal conduction solutions.</p></td></tr>
+<!--active-->			   <tr class=""><td><a href='../module/fem_ties.html'>fem_ties</a></td><td><a href='../sourcefile/fem_ties.f90.html'>fem_ties.f90</a></td><td><p>Perfect bonds between bodies whose meshes do not share nodes.</p><a href="../module/fem_ties.html" class="pull-right"><emph>Read more&hellip;</emph></a></td></tr>
+<!---->			   <tr class="active"><td><a href='../module/fem_vtu.html'>fem_vtu</a></td><td><a href='../sourcefile/fem_vtu.f90.html'>fem_vtu.f90</a></td><td><p>ASCII VTK XML unstructured-grid output.</p></td></tr>
+<!--active-->			 </tbody></table>
+             
+        </div>
+      </div>
+    <hr>    
+    </div> <!-- /container -->
+    <footer>
+      <div class="container">
+      <div class="row">
+        <div class="col-xs-6 col-md-6"><p>FEM_SOLVER was developed by Jason Christopherson<br>&copy; 2026 
+</p>
+        </div>
+        <div class="col-xs-6 col-md-6">
+          <p class="text-right">
+            Documentation generated by 
+            <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
+ on 2026-12-23 13:24            </p>
+        </div>
+      </div>
+      <br>
+      </div> <!-- /container -->    
+    </footer>
+
+    <!-- Bootstrap core JavaScript
+    ================================================== -->
+    <!-- Placed at the end of the document so the pages load faster -->
+<!--
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.11.1/jquery.min.js"></script>
+-->
+    <script src="../js/bootstrap.min.js"></script>
+    <!-- IE10 viewport hack for Surface/desktop Windows 8 bug -->
+    <script src="../js/ie10-viewport-bug-workaround.js"></script>
+
+    <!-- MathJax JavaScript
+    ================================================== -->
+    <!-- Placed at the end of the document so the pages load faster -->
+    <script type="text/x-mathjax-config">
+      MathJax.Hub.Config({
+        TeX: { extensions: ['AMSmath.js','AMSsymbols.js','noErrors.js','noUndefined.js'], equationNumbers: { autoNumber: 'AMS' } },
+        jax: ['input/TeX','input/MathML','output/HTML-CSS'],
+        extensions: ['tex2jax.js','mml2jax.js','MathMenu.js','MathZoom.js']
+      });
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.1/MathJax.js?config=TeX-AMS-MML_HTMLorMML"></script>
+    
+    <script src="../tipuesearch/tipuesearch_content.js"></script>
+    <script src="../tipuesearch/tipuesearch_set.js"></script>
+    <script src="../tipuesearch/tipuesearch.js"></script>
+    
+  </body>
+</html>

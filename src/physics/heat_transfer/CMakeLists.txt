@@ -1,5 +1,0 @@
-set(FEM_PHYSICS_HEAT_TRANSFER_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/fem_thermal.f90
-    ${CMAKE_CURRENT_SOURCE_DIR}/fem_temperature_transfer.f90
-    PARENT_SCOPE
-)
