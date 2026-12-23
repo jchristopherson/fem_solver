@@ -136,7 +136,6 @@ for contribution and formatting conventions.
 [Gmsh mesh](examples/elasticity/Coupling) of an aluminum coupling using
 3D small-strain elasticity. The mesh is in millimeters; the assumed material
 properties are E = 70,000 MPa and Poisson's ratio 0.33.
-The supplied mesh has 38,177 nodes and 173,672 tetrahedra.
 
 Physical surface 350 is fixed. Surface 351 is tied to a rigid input shaft
 whose reference point lies on the global Z axis at the midpoint of the
