@@ -17,8 +17,8 @@ add_executable(solid_thermal_expansion solid_thermal_expansion.f90)
 target_link_libraries(solid_thermal_expansion PRIVATE ${PROJECT_NAME})
 add_executable(solid_bracket solid_bracket.f90)
 target_link_libraries(solid_bracket PRIVATE ${PROJECT_NAME})
-add_executable(butt_stock butt_stock.f90)
-target_link_libraries(butt_stock PRIVATE ${PROJECT_NAME})
+add_executable(coupling elasticity/coupling.f90)
+target_link_libraries(coupling PRIVATE ${PROJECT_NAME})
 add_executable(finite_strain_elasticity finite_strain_elasticity.f90)
 target_link_libraries(finite_strain_elasticity PRIVATE ${PROJECT_NAME})
 add_executable(mixed_hyperelastic mixed_hyperelastic.f90)
@@ -61,7 +61,7 @@ endif()
 set_target_properties(steady_diffusion piecewise_diffusion
     neumann_tensor_diffusion tetrahedral_diffusion
     quadratic_hexahedral_diffusion nonlinear_diffusion
-    planar_elasticity solid_thermal_expansion solid_bracket butt_stock
+    planar_elasticity solid_thermal_expansion solid_bracket coupling
     finite_strain_elasticity
     mixed_hyperelastic transient_diffusion transient_elasticity modal_elasticity joule_heating
     steady_thermal electrostatics beam_cantilever beam_dynamics shell_dynamics
@@ -91,9 +91,9 @@ if(BUILD_TESTING)
     add_test(NAME fem_solid_bracket_example
         COMMAND solid_bracket "${CMAKE_CURRENT_SOURCE_DIR}/solid_bracket.msh"
         solid_bracket_example.vtu)
-    add_test(NAME fem_butt_stock_example
-        COMMAND butt_stock "${CMAKE_CURRENT_SOURCE_DIR}/Butt Stock.msh"
-        butt_stock_example.vtu)
+    add_test(NAME fem_coupling_example
+        COMMAND coupling "${CMAKE_CURRENT_SOURCE_DIR}/elasticity/Coupling"
+        coupling_example.vtu)
     add_test(NAME fem_finite_strain_elasticity_example
         COMMAND finite_strain_elasticity)
     add_test(NAME fem_mixed_hyperelastic_example COMMAND mixed_hyperelastic)
@@ -114,7 +114,7 @@ if(BUILD_TESTING)
         fem_tetrahedral_diffusion_example
         fem_quadratic_hexahedral_diffusion_example fem_nonlinear_diffusion_example
         fem_planar_elasticity_example fem_solid_thermal_expansion_example
-        fem_solid_bracket_example fem_butt_stock_example
+        fem_solid_bracket_example fem_coupling_example
         fem_finite_strain_elasticity_example fem_mixed_hyperelastic_example
         fem_transient_diffusion_example fem_transient_elasticity_example
         fem_modal_elasticity_example
@@ -144,7 +144,7 @@ if(BUILD_TESTING)
             fem_tetrahedral_diffusion_example
             fem_quadratic_hexahedral_diffusion_example fem_nonlinear_diffusion_example
             fem_planar_elasticity_example fem_solid_thermal_expansion_example
-            fem_solid_bracket_example fem_butt_stock_example
+            fem_solid_bracket_example fem_coupling_example
             fem_finite_strain_elasticity_example fem_mixed_hyperelastic_example
             fem_transient_diffusion_example fem_transient_elasticity_example
             fem_modal_elasticity_example
@@ -165,7 +165,7 @@ if (${BUILD_SHARED_LIBS} AND WIN32)
     foreach(example_target
         steady_diffusion piecewise_diffusion neumann_tensor_diffusion
         tetrahedral_diffusion quadratic_hexahedral_diffusion nonlinear_diffusion
-        planar_elasticity solid_thermal_expansion solid_bracket butt_stock
+        planar_elasticity solid_thermal_expansion solid_bracket coupling
         finite_strain_elasticity
         mixed_hyperelastic transient_diffusion transient_elasticity
         modal_elasticity joule_heating steady_thermal electrostatics

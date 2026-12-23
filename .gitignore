@@ -71,3 +71,6 @@ Testing/
 # Results of the MEMS actuator example (about 330 MB)
 examples/coupled/*.vtu
 examples/coupled/*.pvd
+
+# Generated elasticity example results
+examples/elasticity/*.vtu
