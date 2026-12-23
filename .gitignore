@@ -74,3 +74,6 @@ examples/coupled/*.pvd
 
 # Generated elasticity example results
 examples/elasticity/*.vtu
+
+# Generated electrostatics example results
+examples/electrostatics/*.vtu

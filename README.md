@@ -139,6 +139,62 @@ Compiler-specific CMake presets are provided in
 [`CMakePresets.json`](CMakePresets.json). See [STYLE_GUIDE.md](STYLE_GUIDE.md)
 for contribution and formatting conventions.
 
+### Electrostatic quadrupole lens
+
+[`quadrupole_lens.f90`](examples/electrostatics/quadrupole_lens.f90) solves
+the potential in the air surrounding four electrodes using the supplied
+[Gmsh mesh](examples/electrostatics/Quadrupole%20Lens). The mesh has 223,044
+nodes and quadratic tetrahedral volume elements; its millimeter coordinates
+are converted to meters for the analysis.
+
+Air is modeled as a homogeneous, charge-free dielectric with relative
+permittivity 1.0006. Electrodes 1 and 3 (physical surfaces 25 and 27) are
+held at +100 V, and electrodes 2 and 4 (surfaces 26 and 28) at -100 V: a
+200 V difference between electrode pairs. The outer air-box boundary is
+insulating, not grounded.
+
+The plots show the potential, equipotential surfaces, and electric-field
+lines around the lens. Potential is in volts. These are results for the
+supplied mesh and idealized boundary conditions; mesh convergence has not
+been established.
+
+<table>
+<tr>
+<td width="50%" align="center">
+<img src="examples/electrostatics/Potential.png" alt="Potential and field lines along the quadrupole lens" width="100%">
+<br><strong>Potential along the lens</strong><br>
+<sub>Potential in V, with electric-field lines.</sub>
+</td>
+<td width="50%" align="center">
+<img src="examples/electrostatics/Potential%20Contours.png" alt="Equipotential surfaces around the quadrupole electrodes" width="100%">
+<br><strong>Equipotential surfaces</strong><br>
+<sub>Surfaces colored by potential.</sub>
+</td>
+</tr>
+<tr>
+<td colspan="2" align="center">
+<img src="examples/electrostatics/Potential%20Counters%20w%20Field%20Lines.png" alt="Equipotential surfaces and electric-field lines in the quadrupole lens" width="70%">
+<br><strong>Equipotentials and electric-field lines</strong>
+</td>
+</tr>
+</table>
+
+After enabling examples, build and run it from the repository root, for
+example with a single-configuration CMake generator on Windows:
+
+```powershell
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_FEM_SOLVER_EXAMPLES=ON
+cmake --build build --target quadrupole_lens
+.\build\examples\bin\quadrupole_lens.exe `
+    "examples\electrostatics\Quadrupole Lens" `
+    "examples\electrostatics\quadrupole_lens.vtu"
+```
+
+Open the VTU in ParaView to view `potential`, `electric_field` (V/m), and
+`electric_displacement` (C/m²). Recovered vectors are averaged over volume
+cells and nodes; use `recovered_field_valid` to identify valid values.
+See the [example guide](examples/electrostatics/README.md) for more details.
+
 ### Flexible coupling under torque and misalignment
 
 [`coupling.f90`](examples/elasticity/coupling.f90) solves the supplied

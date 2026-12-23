@@ -35,6 +35,8 @@ add_executable(steady_thermal steady_thermal.f90)
 target_link_libraries(steady_thermal PRIVATE ${PROJECT_NAME})
 add_executable(electrostatics electrostatics.f90)
 target_link_libraries(electrostatics PRIVATE ${PROJECT_NAME})
+add_executable(quadrupole_lens electrostatics/quadrupole_lens.f90)
+target_link_libraries(quadrupole_lens PRIVATE ${PROJECT_NAME})
 add_executable(beam_cantilever beam_cantilever.f90)
 target_link_libraries(beam_cantilever PRIVATE ${PROJECT_NAME})
 add_executable(beam_dynamics beam_dynamics.f90)
@@ -64,7 +66,7 @@ set_target_properties(steady_diffusion piecewise_diffusion
     planar_elasticity solid_thermal_expansion solid_bracket coupling
     finite_strain_elasticity
     mixed_hyperelastic transient_diffusion transient_elasticity modal_elasticity joule_heating
-    steady_thermal electrostatics beam_cantilever beam_dynamics shell_dynamics
+    steady_thermal electrostatics quadrupole_lens beam_cantilever beam_dynamics shell_dynamics
     mems_actuator
     PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
@@ -168,7 +170,7 @@ if (${BUILD_SHARED_LIBS} AND WIN32)
         planar_elasticity solid_thermal_expansion solid_bracket coupling
         finite_strain_elasticity
         mixed_hyperelastic transient_diffusion transient_elasticity
-        modal_elasticity joule_heating steady_thermal electrostatics
+        modal_elasticity joule_heating steady_thermal electrostatics quadrupole_lens
         beam_cantilever beam_dynamics shell_dynamics mems_actuator bellows)
         if(NOT TARGET ${example_target})
             continue()
