@@ -104,6 +104,8 @@ module fem_diffusion_transient
 
     type :: callback_argument
         !! Indirection permits a callback to preserve its diagnostic.
+        !! Callbacks use explicit pointers to avoid an IFX INTENT(IN) error
+        !! when associating directly with this pointer component.
         type(callback_context), pointer :: context => null()
             !! Mutable diagnostics and read-only model data.
     end type
@@ -280,6 +282,7 @@ contains
             !! DIFFEQ callback status.
         class(*), optional, intent(in) :: args
             !! Per-solve callback context.
+        type(callback_context), pointer :: ctx
         real(real64), allocatable :: full(:), force(:), reduced(:)
         character(:), allocatable :: error
         logical :: retry
@@ -291,8 +294,8 @@ contains
         end if
         select type (args)
         type is (callback_argument)
-            associate(ctx => args%context, p => args%context%problem, &
-                c => args%context%constraints)
+            ctx => args%context
+            associate(p => ctx%problem, c => ctx%constraints)
                 if (allocated(p%nonlinear)) then
                     retry = .false.
                     call c%expand(q,full,error)
@@ -338,6 +341,7 @@ contains
             !! DIFFEQ callback status.
         class(*), optional, intent(in) :: args
             !! Per-solve callback context.
+        type(callback_context), pointer :: ctx
         type(csr_matrix) :: matrix
         real(real64), allocatable :: full(:), unused(:)
         character(:), allocatable :: error
@@ -350,8 +354,8 @@ contains
         end if
         select type (args)
         type is (callback_argument)
-            associate(ctx => args%context, p => args%context%problem, &
-                c => args%context%constraints)
+            ctx => args%context
+            associate(p => ctx%problem, c => ctx%constraints)
                 retry = .false.
                 if (allocated(p%nonlinear)) then
                     call c%expand(q,full,error)
@@ -389,6 +393,7 @@ contains
             !! DIFFEQ callback status.
         class(*), optional, intent(in) :: args
             !! Per-solve callback context.
+        type(callback_context), pointer :: ctx
         type(csr_matrix) :: matrix
         character(:), allocatable :: error
 
@@ -399,8 +404,8 @@ contains
         end if
         select type (args)
         type is (callback_argument)
-            associate(ctx => args%context, p => args%context%problem, &
-                c => args%context%constraints)
+            ctx => args%context
+            associate(p => ctx%problem, c => ctx%constraints)
                 if (.not. (ctx%has_capacity .and. (ctx%constant_capacity &
                     .or. time == ctx%capacity_time))) then
                     ctx%has_capacity = .false.
